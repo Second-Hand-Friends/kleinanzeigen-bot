@@ -2,13 +2,17 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-ArtifactOfProjectHomePage: https://github.com/Second-Hand-Friends/kleinanzeigen-bot/
 import copy, json, os, unicodedata  # isort: skip
+import stat
+import sys
+import uuid
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from gettext import gettext as _
 from importlib.resources import read_text as get_resource_as_string
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Final, cast, get_origin
+from typing import Any, Final, TextIO, cast, get_origin
 
 from ruamel.yaml import YAML
 
@@ -120,17 +124,48 @@ def _configure_yaml() -> YAML:
     return yaml
 
 
+@contextmanager
+def _atomic_text_writer(filepath:Path) -> Generator[TextIO, None, None]:
+    """Publish a complete sibling file, preserving existing permissions and following symlinks."""
+    filepath.parent.mkdir(parents = True, exist_ok = True)
+    LOG.debug("Saving [%s]...", filepath)
+    destination = filepath.resolve()
+    try:
+        previous = destination.stat()
+    except FileNotFoundError:
+        previous = None
+    else:
+        # Replacing a directory entry must not bypass the existing file's write permissions.
+        os.close(os.open(destination, os.O_WRONLY))
+
+    temporary = destination.parent / f".kleinanzeigen-bot-{uuid.uuid4().hex}.tmp"
+    # Stage documents privately, including newly created ad/config files.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    fd = os.open(temporary, flags, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding = "utf-8") as file:
+            yield file
+            file.flush()
+            os.fsync(file.fileno())
+        if previous is not None:
+            if sys.platform != "win32":
+                current = temporary.stat()
+                if (current.st_uid, current.st_gid) != (previous.st_uid, previous.st_gid):
+                    os.chown(temporary, previous.st_uid, previous.st_gid)
+            temporary.chmod(stat.S_IMODE(previous.st_mode))
+        # Close the staging file before the swap so replacement also works on Windows.
+        os.replace(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok = True)
+
+
 def save_dict(filepath:str | Path, content:dict[str, Any], *, header:str | None = None) -> None:
     # Normalize filepath to NFC for cross-platform consistency (issue #728)
     # Ensures file paths match NFC-normalized directory names from sanitize_folder_name()
     # Also handles edge cases where paths don't originate from sanitize_folder_name()
     filepath = Path(unicodedata.normalize("NFC", str(filepath)))
 
-    # Create parent directory if needed
-    filepath.parent.mkdir(parents = True, exist_ok = True)
-
-    LOG.debug("Saving [%s]...", filepath)
-    with open(filepath, "w", encoding = "utf-8") as file:
+    with _atomic_text_writer(filepath) as file:
         if header:
             file.write(header)
             file.write("\n")
@@ -344,14 +379,11 @@ def save_commented_model(
         ...     save_commented_model(Path(tmpdir) / "config.yaml", config, header="# Config file")
     """
     filepath = Path(unicodedata.normalize("NFC", str(filepath)))
-    filepath.parent.mkdir(parents = True, exist_ok = True)
-
-    LOG.debug("Saving [%s]...", filepath)
 
     # Convert to commented structure directly from model (preserves metadata)
     commented_data = model_to_commented_yaml(model_instance, exclude = exclude)
 
-    with open(filepath, "w", encoding = "utf-8") as file:
+    with _atomic_text_writer(filepath) as file:
         if header:
             file.write(header)
             file.write("\n")
