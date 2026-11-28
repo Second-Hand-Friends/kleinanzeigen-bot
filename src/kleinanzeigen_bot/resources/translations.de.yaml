@@ -207,6 +207,8 @@ kleinanzeigen_bot/login_flow.py:
 kleinanzeigen_bot/publishing_workflow.py:
   open_ad_for_edit:
     "Could not reach edit form for ad %s through the ad overview": "Das Bearbeitungsformular für Anzeige %s konnte über die Anzeigenübersicht nicht erreicht werden"
+    "Opened edit form for ad %s directly": "Bearbeitungsformular für Anzeige %s direkt geöffnet"
+    "Edit form for ad %s not shown on its direct link; using the ad overview": "Bearbeitungsformular für Anzeige %s über den direkten Link nicht angezeigt; nutze die Anzeigenübersicht"
 
 #################################################
 

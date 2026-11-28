@@ -1559,12 +1559,15 @@ class TestAutoPriceReductionDispatch:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("found_page", [1, 2, 11, None])
 async def test_open_ad_for_edit_uses_overview_clicks(test_bot:KleinanzeigenBot, found_page:int | None) -> None:
-    """Find the exact edit link across pages without opening an edit deeplink."""
+    """When the direct edit link shows no form, find the exact edit link across the overview pages."""
     edit_link = MagicMock()
     edit_link.click = AsyncMock()
     page = 0
 
     async def probe(selector_type:Any, selector_value:str, **_kwargs:Any) -> Any:
+        if selector_type == By.ID:
+            assert selector_value == "ad-title"
+            return None  # the site refused the direct link
         assert selector_value == 'a[href="/p-anzeige-bearbeiten.html?adId=12345"]'
         return edit_link if page == found_page else None
 
@@ -1599,7 +1602,10 @@ async def test_open_ad_for_edit_uses_overview_clicks(test_bot:KleinanzeigenBot, 
         else:
             await open_ad_for_edit(test_bot, root_url = test_bot.root_url, ad_id = 12345, max_pages = 11)
 
-    open_mock.assert_awaited_once_with(test_bot.root_url, reload_if_already_open = True)
+    assert open_mock.await_args_list == [
+        call(f"{test_bot.root_url}/p-anzeige-bearbeiten.html?adId=12345", reload_if_already_open = True),
+        call(test_bot.root_url, reload_if_already_open = True),
+    ]
     # the stored overview page and search must be gone before the navigation click opens it (#1302)
     assert steps == ["reset", "click", "click"]
     assert click_mock.await_args_list == [
@@ -1607,6 +1613,26 @@ async def test_open_ad_for_edit_uses_overview_clicks(test_bot:KleinanzeigenBot, 
         call(By.CSS_SELECTOR, '#nav-sub-menu a[href="/m-meine-anzeigen.html"]'),
     ]
     assert edit_link.click.await_count == (0 if found_page is None else 1)
+
+
+@pytest.mark.asyncio
+async def test_open_ad_for_edit_uses_the_direct_link_when_the_form_shows(test_bot:KleinanzeigenBot) -> None:
+    """The edit form reached by its link needs no walk through the ad overview."""
+    with (
+        patch.object(test_bot, "web_open", new_callable = AsyncMock) as open_mock,
+        patch.object(test_bot, "dismiss_consent_banner", new_callable = AsyncMock),
+        patch.object(test_bot, "reset_ad_overview_state", new_callable = AsyncMock) as reset_mock,
+        patch.object(test_bot, "web_click", new_callable = AsyncMock) as click_mock,
+        patch.object(test_bot, "web_probe", new_callable = AsyncMock, return_value = MagicMock()) as probe_mock,
+        patch.object(test_bot, "navigate_paginated_ad_overview", new_callable = AsyncMock) as navigate_mock,
+    ):
+        await open_ad_for_edit(test_bot, root_url = test_bot.root_url, ad_id = 12345, max_pages = 11)
+
+    open_mock.assert_awaited_once_with(f"{test_bot.root_url}/p-anzeige-bearbeiten.html?adId=12345", reload_if_already_open = True)
+    probe_mock.assert_awaited_once_with(By.ID, "ad-title", timeout = test_bot.timeout("quick_dom"))
+    reset_mock.assert_not_awaited()
+    click_mock.assert_not_awaited()
+    navigate_mock.assert_not_awaited()
 
 
 @pytest.mark.asyncio
