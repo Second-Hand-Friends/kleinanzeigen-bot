@@ -16,14 +16,15 @@
    * @returns {"draft" | "clicked" | "no-form" | `matches:${number}` | boolean}
    */
   (action, label, confirmation) => {
-    if (action === "confirmed") {
-      return [...globalThis.document.querySelectorAll('[role="dialog"], dialog[open], h1, h2, h3')]
-        .some((element) => (element.textContent || "").includes(confirmation));
-    }
-    /** @param {HTMLElement} element */
+    /** @param {Element} element */
     const visible = (element) =>
       element.getClientRects().length > 0 &&
       globalThis.getComputedStyle(element).visibility !== "hidden" && !element.matches(":disabled");
+    const confirmed = [...globalThis.document.querySelectorAll('[role="dialog"], dialog[open], h1, h2, h3')]
+      .some((element) => visible(element) && (element.textContent || "").includes(confirmation));
+    if (action === "confirmed") return confirmed;
+    // A confirmation already visible before the click cannot prove this save succeeded.
+    if (confirmed) return false;
     const form = globalThis.document.getElementById("ad-title")?.closest("form");
     if (!form) return "no-form";
     const matches = [...form.querySelectorAll("button")].filter(visible)
