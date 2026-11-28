@@ -79,10 +79,11 @@ async def _try_recover_ad_id_from_published_ads(
     Recovery makes four strict fetch attempts, after delays of 0, 1, 2, and 4
     seconds. It returns ``None`` when the pre-submit baseline is unavailable,
     no unique match appears, or multiple matching candidates make the result
-    ambiguous.
+    ambiguous. A baseline invalidated by an earlier uncertain submission must
+    not be used, even after fetching a fresh inventory.
     """
     if known_published_ad_ids is None:
-        LOG.warning("Published-ad ID recovery skipped because the pre-submit list was incomplete")
+        LOG.warning("Published-ad ID recovery skipped because the pre-submit baseline is unavailable or no longer reliable")
         return None
 
     for delay_ms in _PUBLISHED_AD_RECOVERY_DELAYS_MS:

@@ -260,7 +260,8 @@ kleinanzeigen_bot/publishing_workflow.py:
     : "'%s' wird übersprungen, weil der strikte Abruf veröffentlichter Anzeigen vor der Veröffentlichung fehlgeschlagen ist. Wiederholen Sie die Veröffentlichung, nachdem vorübergehende API-Probleme behoben sind."
     " -> Could not confirm publishing for '%s', but ad may be online": " -> Veröffentlichung für '%s' konnte nicht bestätigt werden, aber Anzeige ist möglicherweise online"
     "Attempt %s/%s failed for '%s': %s. Retrying...": "Versuch %s/%s fehlgeschlagen für '%s': %s. Erneuter Versuch..."
-    "Attempt %s/%s for '%s' reached submit boundary but failed: %s. Not retrying to prevent duplicate listings.": "Versuch %s/%s für '%s' hat die Submit-Grenze erreicht, ist aber fehlgeschlagen: %s. Kein erneuter Versuch, um doppelte Anzeigen zu vermeiden."
+    ? "Attempt %s/%s for '%s' reached submit boundary but failed: %s. Not retrying to prevent duplicate listings. Inventory-based ID recovery is disabled for the remaining batch."
+    : "Versuch %s/%s für '%s' hat die Submit-Grenze erreicht, ist aber fehlgeschlagen: %s. Kein erneuter Versuch, um doppelte Anzeigen zu vermeiden. Die ID-Wiederherstellung aus dem Anzeigenbestand ist für den restlichen Stapel deaktiviert."
     "Manual recovery required for '%s'. Check 'Meine Anzeigen' to confirm whether the ad was posted.": "Manuelle Wiederherstellung für '%s' erforderlich. Prüfen Sie in 'Meine Anzeigen', ob die Anzeige veröffentlicht wurde."
     ? "If posted, sync local state with 'kleinanzeigen-bot download --ads=new' or 'kleinanzeigen-bot download --ads=<id>'; otherwise rerun publish for this ad."
     : "Falls veröffentlicht, lokalen Stand mit 'kleinanzeigen-bot download --ads=new' oder 'kleinanzeigen-bot download --ads=<id>' synchronisieren; andernfalls Veröffentlichung für diese Anzeige erneut starten."
@@ -474,7 +475,7 @@ kleinanzeigen_bot/publishing_submission.py:
     "draft may have been saved; check your drafts before retrying": "Entwurf wurde möglicherweise gespeichert; prüfe deine Entwürfe, bevor du es erneut versuchst"
 
   _try_recover_ad_id_from_published_ads:
-    "Published-ad ID recovery skipped because the pre-submit list was incomplete": "Wiederherstellung der Anzeigen-ID übersprungen, weil die Liste vor dem Absenden unvollständig war"
+    "Published-ad ID recovery skipped because the pre-submit baseline is unavailable or no longer reliable": "Wiederherstellung der Anzeigen-ID übersprungen, weil der Ausgangsbestand vor dem Absenden fehlt oder nicht mehr verlässlich ist"
     "Published-ad ID recovery was ambiguous for '%s'; refusing candidate IDs: %s": "Wiederherstellung der Anzeigen-ID für '%s' war mehrdeutig; mögliche IDs werden abgelehnt: %s"
 
   _find_submit_button:
