@@ -176,6 +176,7 @@ async def publish_ad(
     keep_old_ads:bool,
     config_file_path:str,
     known_published_ad_ids:frozenset[int] | None = None,
+    allow_inventory_recovery:bool = True,
 ) -> int:
     """Publish or update an ad on Kleinanzeigen.
 
@@ -196,6 +197,8 @@ async def publish_ad(
         known_published_ad_ids: IDs from a complete pre-submit snapshot. ``None``
             disables ID-less publish recovery because ownership cannot be
             established safely.
+        allow_inventory_recovery: Whether the baseline can still attribute a new ID to
+            this submission. Disabling recovery does not weaken deletion guards.
 
     Returns:
         The resolved ID of the published or updated ad.
@@ -253,7 +256,7 @@ async def publish_ad(
         captcha_config = config.captcha,
         root_url = root_url,
         package_selection = config.publishing.package_selection,
-        known_published_ad_ids = known_published_ad_ids,
+        known_published_ad_ids = known_published_ad_ids if allow_inventory_recovery else None,
     )
 
     try:
@@ -442,8 +445,7 @@ async def publish_ads(
         config_file_path: Path to the config file (for relative path
             resolution).
     """
-    count = 0
-    failed_count = 0
+    count = failed_count = 0
     max_retries = SUBMISSION_MAX_RETRIES
     published_ads_list, strict_published_ads_list, require_strict_fetch = await _fetch_published_ads_for_publish(
         web,
@@ -457,6 +459,7 @@ async def publish_ads(
         if strict_published_ads_list is not None
         else None
     )
+    allow_inventory_recovery = True
 
     for idx, (ad_file, ad_cfg, ad_cfg_orig) in enumerate(ad_cfgs, start = 1):
         LOG.info("Processing %s/%s: '%s' from [%s]...", idx, len(ad_cfgs), ad_cfg.title, ad_file)
@@ -503,6 +506,7 @@ async def publish_ads(
                         if known_published_ad_ids is not None
                         else None
                     ),
+                    allow_inventory_recovery = allow_inventory_recovery,
                 )
                 if known_published_ad_ids is not None and isinstance(resolved_ad_id, int):
                     known_published_ad_ids.add(resolved_ad_id)
@@ -525,11 +529,13 @@ async def publish_ads(
                 failed_count += 1
                 break
             except PublishSubmissionUncertainError as ex:
+                # Its unknown ID may appear later and be mistaken for another submission.
+                allow_inventory_recovery = False
                 if capture_diagnostics:
                     await capture_diagnostics(ad_cfg, ad_cfg_orig, ad_file, attempt, ex)
                 LOG.warning(
                     "Attempt %s/%s for '%s' reached submit boundary but failed: %s. "
-                    "Not retrying to prevent duplicate listings.",
+                    "Not retrying to prevent duplicate listings. Inventory-based ID recovery is disabled for the remaining batch.",
                     attempt, max_retries, ad_cfg.title, ex,
                 )
                 LOG.warning(
