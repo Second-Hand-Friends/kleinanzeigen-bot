@@ -210,10 +210,11 @@ def help_text(*, executable:str | None = None, language:str | None = None) -> st
                     Mögliche Werte:
                     * all: Gleicht alle lokalen Anzeigen mit ID ab und meldet Online-Anzeigen ohne lokale Datei
                     * <id(s)>: Gibt bestimmte Anzeigen-IDs an, z. B. "--ads=1,2,3"
-              --ads=all|due|<id(s)> (delete) - Gibt an, welche Anzeigen gelöscht werden sollen (ERFORDERLICH)
+              --ads=all|due|online-all|<id(s)> (delete) - Gibt an, welche Anzeigen gelöscht werden sollen (ERFORDERLICH)
                     Mögliche Werte:
-                    * all: Löscht alle Anzeigen
+                    * all: Löscht alle Anzeigen aus den lokalen Anzeigen-Dateien
                     * due: Löscht alle Anzeigen, deren republication_interval abgelaufen ist
+                    * online-all: Löscht alle Anzeigen, die Ihr Konto online listet, unabhängig von den lokalen Dateien
                     * <id(s)>: Gibt bestimmte Anzeigen-IDs an, z. B. "--ads=1,2,3"
               --category=<Name oder Pfad> (fields) - Kategorie, deren Felder angezeigt werden, z. B. "210/217/zubehoer" (ERFORDERLICH)
               --force           - Alias für '--ads=all'
@@ -292,10 +293,11 @@ def help_text(*, executable:str | None = None, language:str | None = None) -> st
                 Possible values:
                 * all: synchronize all local ads that have an ID and report online ads without a local file
                 * <id(s)>: specify ad IDs, e.g. "--ads=1,2,3"
-          --ads=all|due|<id(s)> (delete) - specifies which ads to delete (REQUIRED)
+          --ads=all|due|online-all|<id(s)> (delete) - specifies which ads to delete (REQUIRED)
                 Possible values:
-                * all: delete all ads
+                * all: delete all ads from your local ad files
                 * due: delete all ads whose republication_interval has elapsed
+                * online-all: delete all ads your account lists online, regardless of local files
                 * <id(s)>: specify ad IDs to delete, e.g. "--ads=1,2,3"
           --category=<name or path> (fields) - category whose fields are printed, e.g. "210/217/zubehoer" or a name from categories.yaml (REQUIRED)
           --force           - alias for '--ads=all'
