@@ -134,6 +134,11 @@ kleinanzeigen_bot/app.py:
   _handle_status:
     "No ad files found.": "Keine Anzeigendateien gefunden."
 
+  _handle_sync_status:
+    "############################################": "############################################"
+    "DONE: No local ads with the given IDs found.": "FERTIG: Keine lokalen Anzeigen mit den angegebenen IDs gefunden."
+    "Invalid --ads selector: \"%s\". Valid values: all or comma-separated numeric IDs.": "Ungültiger --ads-Selektor: \"%s\". Gültige Werte: all oder kommagetrennte numerische IDs."
+
 #################################################
 kleinanzeigen_bot/login_flow.py:
 #################################################
@@ -534,11 +539,16 @@ kleinanzeigen_bot/extend_flow.py:
   _extend_ad:
     "Extending ad '%s' (ID: %s)...": "Verlängere Anzeige '%s' (ID: %s)..."
     " -> FAILED: Could not find extend button for ad ID %s": " -> FEHLER: 'Verlängern'-Button für Anzeigen-ID %s nicht gefunden"
-    " -> No confirmation dialog found, extension may have completed directly": " -> Kein Bestätigungsdialog gefunden"
     " -> SUCCESS: ad extended with ID %s": " -> ERFOLG: Anzeige mit ID %s verlängert"
     " -> FAILED: Timeout while extending ad '%s': %s": " -> FEHLER: Zeitüberschreitung beim Verlängern der Anzeige '%s': %s"
     " -> FAILED: Could not persist extension for ad '%s': %s": " -> FEHLER: Verlängerung der Anzeige '%s' konnte nicht gespeichert werden: %s"
     "Found extend button on page %s": "'Verlängern'-Button auf Seite %s gefunden"
+    " -> FAILED: Could not confirm the free extension option for ad ID %s": " -> FEHLER: Kostenlose Verlängerungsoption für Anzeigen-ID %s konnte nicht bestätigt werden"
+    " -> FAILED: Previous extension message did not disappear for ad ID %s": " -> FEHLER: Meldung der vorherigen Verlängerung ist für Anzeigen-ID %s nicht verschwunden"
+    " -> FAILED: Neither the extension choice dialog nor a success message appeared for ad ID %s": " -> FEHLER: Für Anzeigen-ID %s erschien weder der Auswahldialog noch eine Erfolgsmeldung"
+
+  _confirm_free_extension:
+    " -> Extension choice dialog not handled (%s)": " -> Auswahldialog zum Verlängern nicht bearbeitet (%s)"
 
   report_missing:
     " -> FAILED: Could not find extend button for ad ID %s": " -> FEHLER: 'Verlängern'-Button für Anzeigen-ID %s nicht gefunden"
@@ -572,6 +582,31 @@ kleinanzeigen_bot/reserve_flow.py:
 
   report_missing:
     " -> FAILED: Could not find '%s' button for ad ID %s": " -> FEHLER: '%s'-Button für Anzeigen-ID %s nicht gefunden"
+
+#################################################
+kleinanzeigen_bot/status_sync.py:
+#################################################
+  select_ads_to_sync:
+    " -> SKIPPED: ad [%s] has no ID (not published yet)": " -> ÜBERSPRUNGEN: Anzeige [%s] hat keine ID (noch nicht veröffentlicht)"
+    "No local ad file found for ID %s": "Keine lokale Anzeigendatei für ID %s gefunden"
+
+  _sync_ad:
+    " -> FAILED: could not re-read ad [%s]: %s": " -> FEHLER: Anzeige [%s] konnte nicht erneut gelesen werden: %s"
+    " -> SKIPPED: ad [%s] changed its ID since it was loaded; run sync-status again": " -> ÜBERSPRUNGEN: Anzeige [%s] hat seit dem Laden ihre ID geändert; sync-status erneut ausführen"
+    " -> ad [%s] (ID: %s): invalid expiry date from kleinanzeigen.de: %s; keeping the local value": " -> Anzeige [%s] (ID: %s): ungültiges Ablaufdatum von kleinanzeigen.de: %s; der lokale Wert bleibt erhalten"
+    " -> UNCHANGED: ad [%s] (ID: %s)": " -> UNVERÄNDERT: Anzeige [%s] (ID: %s)"
+    " -> FAILED: could not save ad [%s]: %s": " -> FEHLER: Anzeige [%s] konnte nicht gespeichert werden: %s"
+    " -> UPDATED: ad [%s] (ID: %s): state %s -> %s, expires %s -> %s": " -> AKTUALISIERT: Anzeige [%s] (ID: %s): Status %s -> %s, Ablaufdatum %s -> %s"
+
+  sync_ad_status:
+    "Skipping online ad with non-numeric id: %s": "Überspringe Online-Anzeige mit nicht-numerischer ID: %s"
+    " -> NOT FOUND ONLINE: ad [%s] (ID: %s) is not listed in your account; local file left unchanged": " -> ONLINE NICHT GEFUNDEN: Anzeige [%s] (ID: %s) ist nicht in Ihrem Konto gelistet; lokale Datei bleibt unverändert"
+    "Online ad %s ('%s') has no local ad file.": "Online-Anzeige %s ('%s') hat keine lokale Anzeigendatei."
+    "Use 'download --ads=new' to download online ads that have no local ad file.": "Mit 'download --ads=new' werden Online-Anzeigen ohne lokale Anzeigendatei heruntergeladen."
+    "############################################": "############################################"
+    "DONE: Checked %s: %s updated, %s unchanged, %s not found online, %s failed": "FERTIG: %s geprüft: %s aktualisiert, %s unverändert, %s online nicht gefunden, %s fehlgeschlagen"
+    "ad": "Anzeige"
+    "Failed to save %s": "Speichern fehlgeschlagen für %s"
 
 #################################################
 kleinanzeigen_bot/ad_drafts.py:
@@ -863,6 +898,9 @@ kleinanzeigen_bot/extract.py:
 
   _extract_pricing_info_from_ad_page:
     "Price element is empty and no price data was found; using price type NOT_APPLICABLE": "Preisfeld ist leer und es wurden keine Preisdaten gefunden; verwende Preistyp NOT_APPLICABLE"
+
+  _extract_shipping_options_from_edit_form:
+    "Ad %s: shipping options read from edit form: %s": "Anzeige %s: Versandoptionen aus dem Bearbeitungsformular gelesen: %s"
 
   _extract_sell_directly_from_ad_page:
     "Could not extract ad ID from URL: %s": "Konnte Anzeigen-ID nicht aus der URL extrahieren: %s"
