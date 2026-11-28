@@ -151,6 +151,26 @@ async def test_field_errors_name_the_special_attributes_key(web:WebScrapingMixin
                 <input id="price.unit" value="kg">
             </div>
         </div>
+        <section>
+            <div>
+                <label for="delivery">Delivery</label>
+                <input type="radio" id="delivery" name="delivery" aria-invalid="true" aria-errormessage="delivery-error">
+                <div id="delivery-error">Choose delivery.</div>
+            </div>
+            <div>
+                <label for="unrelated-kind">Unrelated category</label>
+                <input type="hidden" name="attributeMap[unrelated.kind]">
+                <button id="unrelated-kind" type="button">Category</button>
+            </div>
+        </section>
+        <fieldset>
+            <input type="hidden" name="attributeMap[shipping.kind]">
+            <label for="shipping-pickup">Pickup</label>
+            <input type="radio" id="shipping-pickup" name="shipping" aria-invalid="true" aria-errormessage="shipping-error">
+            <label for="shipping-post">Post</label>
+            <input type="radio" id="shipping-post" name="shipping">
+            <div id="shipping-error">Choose shipping.</div>
+        </fieldset>
         <div>
             <label for="plain">Ohne Namen</label>
             <input id="plain" aria-invalid="true" aria-describedby="plain-description">
@@ -164,6 +184,8 @@ async def test_field_errors_name_the_special_attributes_key(web:WebScrapingMixin
         "Art [baby_kinderschuhe.art]: Bitte gib einen Wert ein.",
         "Marke: Bitte gib einen Wert ein.",
         "Ohne Namen: Bitte gib einen Wert ein.",
+        "Delivery: Choose delivery.",
+        "Pickup [shipping.kind]: Choose shipping.",
     }
 
 

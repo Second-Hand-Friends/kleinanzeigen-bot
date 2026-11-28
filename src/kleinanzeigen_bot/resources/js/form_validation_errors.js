@@ -48,10 +48,10 @@
       for (let depth = 0; depth < 6 && scope && scope !== form; depth++, scope = scope.parentElement) {
         const controls = [scope, ...scope.querySelectorAll("input[id], select[id], textarea[id], button[id]")];
         const labelled = controls.filter((control) =>
-          !control.matches('[type="radio"], [type="checkbox"]') &&
           labels.some((label) => control.id && label.htmlFor === control.id)
         );
-        if (labelled.length > 1) break;
+        const labelledFields = new Set(labelled.map((control) => control.getAttribute("name") || control.id));
+        if (labelledFields.size > 1) break;
         const keys = new Set();
         for (const control of [scope, ...scope.querySelectorAll("[name^='attributeMap[']")]) {
           const name = control.getAttribute("name") || "";
