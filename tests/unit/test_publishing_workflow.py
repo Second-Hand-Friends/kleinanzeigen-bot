@@ -27,7 +27,7 @@ from kleinanzeigen_bot.model.config_model import (
 )
 from kleinanzeigen_bot.published_ads import PublishedAdsFetchIncompleteError
 from kleinanzeigen_bot.publishing_workflow import SUBMISSION_MAX_RETRIES, PostPublishPersistenceError, delete_old_ad_if_needed, open_ad_for_edit
-from kleinanzeigen_bot.utils import page_scripts
+from kleinanzeigen_bot.utils import dicts, page_scripts
 from kleinanzeigen_bot.utils.exceptions import (
     AdBatchError,
     AdFormValidationError,
@@ -410,39 +410,98 @@ class TestKleinanzeigenBotPublishAdsBasics:
             sleep_mock.assert_awaited_once_with(2_000)
 
     @pytest.mark.asyncio
-    async def test_publish_ads_does_not_retry_when_submission_state_is_uncertain(
-        self,
-        test_bot:KleinanzeigenBot,
-        base_ad_config:dict[str, Any],
-        mock_page:MagicMock,
+    @pytest.mark.parametrize(("first_uncertain", "second_idless", "second_listed", "timing"), [
+        (True, True, True, "AFTER_PUBLISH"),
+        (True, False, True, "AFTER_PUBLISH"),
+        (False, True, True, "AFTER_PUBLISH"),
+        (True, False, False, "BEFORE_PUBLISH"),
+        (True, False, False, "AFTER_PUBLISH"),
+    ], ids = ["uncertain-then-idless", "uncertain-then-direct", "confirmed-then-idless", "foreign-original-before", "foreign-original-after"])
+    async def test_batch_recovery_does_not_misattribute_an_uncertain_same_title_submission(
+        self, test_bot:KleinanzeigenBot, base_ad_config:dict[str, Any], tmp_path:Path, *,
+        first_uncertain:bool, second_idless:bool, second_listed:bool,
+        timing:Literal["BEFORE_PUBLISH", "AFTER_PUBLISH"],
     ) -> None:
-        """Post-submit uncertainty must fail closed and skip retries."""
-        test_bot.page = mock_page
-        test_bot.keep_old_ads = True
+        """Keep uncertain originals intact, but still allow attributable later publications."""
+        test_bot.config.publishing.delete_old_ads = timing
+        test_bot.keep_old_ads = False
+        title = "Same title"
+        ad_cfgs:list[tuple[str, Ad, dict[str, Any]]] = []
+        original_bytes:dict[int, bytes] = {}
+        for old_id in (101, 102):
+            _, ad_cfg, original = build_update_ad(base_ad_config, old_id, title)
+            filepath = tmp_path / f"ad_{old_id}.yaml"
+            dicts.save_dict(filepath, original)
+            original_bytes[old_id] = await asyncio.to_thread(filepath.read_bytes)
+            ad_cfgs.append((str(filepath), ad_cfg, original))
 
-        ad_cfg = Ad.model_validate(base_ad_config)
-        ad_cfg_orig = copy.deepcopy(base_ad_config)
-        ad_file = "ad.yaml"
+        submitted_count = 0
 
+        async def click_submit(*_args:Any, **_kwargs:Any) -> None:
+            nonlocal submitted_count
+            submitted_count += 1
+            if submitted_count == 1 and first_uncertain:
+                raise PublishSubmissionUncertainError("submission may have succeeded before failure")
+
+        def execute(script:str) -> Any:
+            if script == "document.referrer":
+                return ""
+            if script == "window.location.href":
+                if submitted_count == 1 or not second_idless:
+                    return f"{test_bot.root_url}/p-anzeige-aufgeben-bestaetigung.html?adId={200 + submitted_count}"
+                return f"{test_bot.root_url}/done"
+            if script == page_scripts.call("idless_success_page"):
+                return True
+            return None
+
+        async def inventory(*_args:Any, **_kwargs:Any) -> list[dict[str, Any]]:
+            ads = build_published_ads((101, "active"))
+            if second_listed:
+                ads.extend(build_published_ads((102, "active")))
+            if submitted_count:
+                ads.extend(build_published_ads((201, "active")))
+            # The uncertain first ad appears before the ID-less second ad does.
+            if submitted_count >= 2 and (not first_uncertain or not second_idless):
+                ads.extend(build_published_ads((202, "active")))
+            return [ad | {"title": title} for ad in ads]
+
+        batch_error:AdBatchError | None = None
         with (
-            patch.object(
-                test_bot,
-                "web_request",
-                new_callable = AsyncMock,
-                return_value = {"content": json.dumps({"ads": [], "paging": {"pageNum": 1, "last": 1}})},
-            ),
-            patch(
-                "kleinanzeigen_bot.publishing_workflow.publish_ad",
-                new_callable = AsyncMock,
-                side_effect = PublishSubmissionUncertainError("submission may have succeeded before failure"),
-            ) as publish_mock,
-            patch.object(test_bot, "web_sleep", new_callable = AsyncMock) as sleep_mock,
+            patch("kleinanzeigen_bot.published_ads.fetch_published_ads", new_callable = AsyncMock, side_effect = inventory),
+            patch("kleinanzeigen_bot.publishing_form.fill_ad_form", new_callable = AsyncMock),
+            patch("kleinanzeigen_bot.captcha_flow.check_and_wait_for_captcha", new_callable = AsyncMock),
+            patch("kleinanzeigen_bot.publishing_submission._click_submit_button", new_callable = AsyncMock, side_effect = click_submit),
+            patch("kleinanzeigen_bot.publishing_submission._get_form_validation_errors", new_callable = AsyncMock, return_value = []),
+            patch("kleinanzeigen_bot.publishing_submission._handle_post_submit_prompts", new_callable = AsyncMock),
+            patch("kleinanzeigen_bot.publishing_workflow.check_publishing_result", new_callable = AsyncMock, return_value = True),
+            patch("kleinanzeigen_bot.delete_flow.delete_ad", new_callable = AsyncMock) as delete,
+            patch.object(test_bot, "web_open", new_callable = AsyncMock),
+            patch.object(test_bot, "dismiss_consent_banner", new_callable = AsyncMock),
+            patch.object(test_bot, "web_set_input_value", new_callable = AsyncMock),
+            patch.object(test_bot, "web_execute", new_callable = AsyncMock, side_effect = execute),
+            patch.object(test_bot, "web_await", new_callable = AsyncMock, side_effect = _await_condition),
+            patch.object(test_bot, "web_sleep", new_callable = AsyncMock),
         ):
-            with pytest.raises(AdBatchError, match = "Failed to publish 1 ad"):
-                await test_bot.publish_ads([(ad_file, ad_cfg, ad_cfg_orig)])
+            try:
+                await test_bot.publish_ads(ad_cfgs)
+            except AdBatchError as ex:
+                batch_error = ex
 
-            assert publish_mock.await_count == 1
-            sleep_mock.assert_not_awaited()
+        assert submitted_count == 2, "uncertain submissions must not be retried or stop later ads"
+        second_uncertain = first_uncertain and second_idless
+        for old_id, (ad_file, _ad_cfg, original), uncertain in zip((101, 102), ad_cfgs, (first_uncertain, second_uncertain), strict = True):
+            if uncertain:
+                assert await asyncio.to_thread(Path(ad_file).read_bytes) == original_bytes[old_id]
+                assert original["id"] == old_id
+            else:
+                assert dicts.load_dict(ad_file)["id"] == old_id + 100
+                assert original["id"] == old_id + 100
+
+        expected_deletions = [101] if not first_uncertain or timing == "BEFORE_PUBLISH" else []
+        if not second_uncertain and second_listed:
+            expected_deletions.append(102)
+        assert [c.kwargs["ad_cfg"].id for c in delete.await_args_list] == expected_deletions
+        assert (batch_error is not None) == first_uncertain
 
     @pytest.mark.asyncio
     async def test_publish_ads_does_not_retry_on_category_resolution_error(
