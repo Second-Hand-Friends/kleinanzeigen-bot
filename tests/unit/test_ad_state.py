@@ -42,6 +42,7 @@ def _make_ad() -> tuple[Ad, dict[str, Any]]:
         "created_on": "2024-06-01T12:00:00",
         "updated_on": "2024-06-10T08:30:00",
         "content_hash": "abc123",
+        "images_hash": "def456",
         "repost_count": 3,
         "price_reduction_count": 1,
     })
@@ -72,12 +73,14 @@ def test_apply_after_delete_policy_reset_clears_metadata_and_resets_model_state(
     assert ad_cfg.created_on is None
     assert ad_cfg.updated_on is None
     assert ad_cfg.content_hash is None
+    assert ad_cfg.images_hash is None
     assert ad_cfg.repost_count == 0
     assert ad_cfg.price_reduction_count == 0
     assert "id" not in ad_cfg_orig
     assert "created_on" not in ad_cfg_orig
     assert "updated_on" not in ad_cfg_orig
     assert "content_hash" not in ad_cfg_orig
+    assert "images_hash" not in ad_cfg_orig
     assert "repost_count" not in ad_cfg_orig
     assert "price_reduction_count" not in ad_cfg_orig
 

@@ -447,6 +447,19 @@
       "default": null,
       "title": "Content Hash"
     },
+    "images_hash": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "auto-managed: fingerprint of the image files (content and order) as of the last successful publish/update; lets 'update' keep unchanged images online instead of uploading them again",
+      "title": "Images Hash"
+    },
     "online_state": {
       "anyOf": [
         {

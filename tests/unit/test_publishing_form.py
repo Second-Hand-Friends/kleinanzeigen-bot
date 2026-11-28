@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from kleinanzeigen_bot import LOG, publishing_submission
+from kleinanzeigen_bot.ad_loading import compute_images_hash
 from kleinanzeigen_bot.app import KleinanzeigenBot
 from kleinanzeigen_bot.category_picker import category_label_match_score
 from kleinanzeigen_bot.model.ad_model import Ad, AdUpdateStrategy
@@ -1566,11 +1567,150 @@ class TestImageUploadProcessedMarkerFallback:
             patch.object(test_bot, "web_sleep", new_callable = AsyncMock),
             patch("kleinanzeigen_bot.publishing_form.upload_images", new_callable = AsyncMock, side_effect = upload_side_effect) as mock_upload,
         ):
-            await fill_image_section(test_bot, ad_cfg)
+            await fill_image_section(test_bot, ad_cfg, mode = AdUpdateStrategy.REPLACE)
 
         assert sum(button.click.await_count for button in remove_buttons) == 3
         mock_upload.assert_awaited_once_with(test_bot, ad_cfg)
         assert event_log == ["remove-1", "remove-2", "remove-3", "upload"]
+
+
+class TestFillImageSectionKeepsUnchangedImages:
+    """Tests for keeping already uploaded images when an update did not change them."""
+
+    REMOVE_BUTTON:str = "button[aria-label='Bild entfernen']"
+    MARKER:str = "input[name^='adImages'][name$='.url']"
+
+    @staticmethod
+    def _build_ad(base_ad_config:dict[str, Any], tmp_path:Path, *, scenario:str = "unchanged") -> Ad:
+        """Build a two-image ad whose stored fingerprint matches its files, then apply *scenario*."""
+        images = []
+        for name in ("img_a.jpg", "img_b.jpg"):
+            image = tmp_path / name
+            image.write_bytes(name.encode())
+            images.append(str(image))
+        ad_cfg = Ad.model_validate(base_ad_config | {"id": 12345, "images": images})
+        ad_cfg.images_hash = compute_images_hash(images)
+        if scenario == "missing_hash":
+            ad_cfg.images_hash = None
+        elif scenario == "changed_content":
+            Path(images[1]).write_bytes(b"edited")
+        elif scenario == "reordered":
+            ad_cfg.images = list(reversed(images))
+        return ad_cfg
+
+    @contextmanager
+    def _mock_form(self, test_bot:KleinanzeigenBot, *, online_count:int) -> Generator[tuple[list[MagicMock], AsyncMock], None, None]:
+        """Simulate an edit form with *online_count* uploaded images; yield remove buttons and the upload mock."""
+        remove_buttons:list[MagicMock] = []
+        remaining = online_count
+
+        async def probe_side_effect(selector_type:By, selector_value:str, **_:Any) -> Element | None:
+            nonlocal remaining
+            if selector_type == By.CSS_SELECTOR and selector_value == self.REMOVE_BUTTON and remaining > 0:
+                remaining -= 1
+                remove_btn = MagicMock()
+                remove_btn.click = AsyncMock()
+                remove_buttons.append(remove_btn)
+                return remove_btn
+            return None
+
+        async def find_all_side_effect(selector_type:By, selector_value:str, *_:Any, **__:Any) -> list[MagicMock]:
+            if selector_type == By.CSS_SELECTOR and selector_value == self.MARKER:
+                markers = []
+                for index in range(online_count):
+                    marker = MagicMock()
+                    marker.attrs.value = f"https://img.example/{index}.jpg"
+                    markers.append(marker)
+                return markers
+            return []
+
+        with (
+            patch.object(test_bot, "web_probe", new_callable = AsyncMock, side_effect = probe_side_effect),
+            patch.object(test_bot, "_web_find_all_once", new_callable = AsyncMock, side_effect = find_all_side_effect),
+            patch.object(test_bot, "web_sleep", new_callable = AsyncMock),
+            patch("kleinanzeigen_bot.publishing_form.upload_images", new_callable = AsyncMock) as mock_upload,
+        ):
+            yield remove_buttons, mock_upload
+
+    @pytest.mark.asyncio
+    async def test_modify_keeps_unchanged_images(
+        self,
+        test_bot:KleinanzeigenBot,
+        base_ad_config:dict[str, Any],
+        tmp_path:Path,
+        caplog:pytest.LogCaptureFixture,
+    ) -> None:
+        """Matching fingerprint and image count: nothing is removed or uploaded."""
+        ad_cfg = self._build_ad(base_ad_config, tmp_path)
+
+        with caplog.at_level(logging.INFO), self._mock_form(test_bot, online_count = 2) as (remove_buttons, mock_upload):
+            await fill_image_section(test_bot, ad_cfg, mode = AdUpdateStrategy.MODIFY)
+
+        assert remove_buttons == []
+        mock_upload.assert_not_awaited()
+        assert "images unchanged since the last publish/update, keeping 2 image(s) already online" in caplog.text
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "case",
+        [
+            pytest.param(("missing_hash", 2, "no image fingerprint from a previous publish/update"), id = "missing_fingerprint"),
+            pytest.param(("changed_content", 2, "images changed since the last publish/update"), id = "changed_content"),
+            pytest.param(("reordered", 2, "images changed since the last publish/update"), id = "reordered"),
+            pytest.param(("unchanged", 1, "edit form shows 1 image(s) but 2 are configured"), id = "fewer_online"),
+            pytest.param(("unchanged", 3, "edit form shows 3 image(s) but 2 are configured"), id = "more_online"),
+        ],
+    )
+    async def test_modify_reuploads_when_images_changed_or_unknown(
+        self,
+        test_bot:KleinanzeigenBot,
+        base_ad_config:dict[str, Any],
+        tmp_path:Path,
+        caplog:pytest.LogCaptureFixture,
+        case:tuple[str, int, str],
+    ) -> None:
+        """Without a matching fingerprint and count, all online images are removed and re-uploaded."""
+        scenario, online_count, expected_log = case
+        ad_cfg = self._build_ad(base_ad_config, tmp_path, scenario = scenario)
+
+        with caplog.at_level(logging.INFO), self._mock_form(test_bot, online_count = online_count) as (remove_buttons, mock_upload):
+            await fill_image_section(test_bot, ad_cfg, mode = AdUpdateStrategy.MODIFY)
+
+        assert len(remove_buttons) == online_count
+        assert all(button.click.await_count == 1 for button in remove_buttons)
+        mock_upload.assert_awaited_once_with(test_bot, ad_cfg)
+        assert expected_log in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_replace_always_reuploads_even_with_matching_fingerprint(
+        self,
+        test_bot:KleinanzeigenBot,
+        base_ad_config:dict[str, Any],
+        tmp_path:Path,
+    ) -> None:
+        """REPLACE (publish) keeps the clean-slate behaviour regardless of the stored fingerprint."""
+        ad_cfg = self._build_ad(base_ad_config, tmp_path)
+
+        with self._mock_form(test_bot, online_count = 2) as (remove_buttons, mock_upload):
+            await fill_image_section(test_bot, ad_cfg, mode = AdUpdateStrategy.REPLACE)
+
+        assert len(remove_buttons) == 2
+        mock_upload.assert_awaited_once_with(test_bot, ad_cfg)
+
+    @pytest.mark.asyncio
+    async def test_modify_without_configured_images_removes_online_images(
+        self,
+        test_bot:KleinanzeigenBot,
+        base_ad_config:dict[str, Any],
+    ) -> None:
+        """An update to an ad without images still clears images that are online."""
+        ad_cfg = Ad.model_validate(base_ad_config | {"id": 12345, "images": [], "images_hash": "stale"})
+
+        with self._mock_form(test_bot, online_count = 2) as (remove_buttons, mock_upload):
+            await fill_image_section(test_bot, ad_cfg, mode = AdUpdateStrategy.MODIFY)
+
+        assert len(remove_buttons) == 2
+        mock_upload.assert_awaited_once_with(test_bot, ad_cfg)
 
 
 class TestPricingFields:

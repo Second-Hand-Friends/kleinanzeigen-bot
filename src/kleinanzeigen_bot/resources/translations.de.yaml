@@ -369,6 +369,12 @@ kleinanzeigen_bot/publishing_form.py:
     "Category suggestion picker: selected value=%s (matched path segment).": "Kategorievorschlag-Auswahl: Wert=%s ausgewählt (passendes Pfad-Segment)."
     "Category suggestion picker element found but no radio suggestions rendered after waiting.": "Kategorievorschlag-Auswahl gefunden, aber auch nach dem Warten wurden keine Radio-Vorschläge gerendert."
 
+  _can_keep_existing_images:
+    " -> no image fingerprint from a previous publish/update, re-uploading all images": " -> Kein Bild-Fingerabdruck von einer früheren Veröffentlichung/Aktualisierung vorhanden, lade alle Bilder neu hoch"
+    " -> images changed since the last publish/update, re-uploading all images": " -> Bilder haben sich seit der letzten Veröffentlichung/Aktualisierung geändert, lade alle Bilder neu hoch"
+    " -> edit form shows %d image(s) but %d are configured, re-uploading all images": " -> Bearbeitungsformular zeigt %d Bild(er), konfiguriert sind aber %d, lade alle Bilder neu hoch"
+    " -> images unchanged since the last publish/update, keeping %d image(s) already online": " -> Bilder seit der letzten Veröffentlichung/Aktualisierung unverändert, behalte %d bereits online vorhandene(s) Bild(er)"
+
   fill_image_section:
     "Image cleanup failed before upload. Removed %(removed)d of %(total)d existing images.": "Bildbereinigung vor dem Hochladen fehlgeschlagen. %(removed)d von %(total)d vorhandenen Bildern wurden entfernt."
     " -> removed %d existing image(s) before upload": " -> %d vorhandene Bilder vor dem Hochladen entfernt"

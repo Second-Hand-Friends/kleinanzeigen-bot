@@ -417,6 +417,7 @@ id:  # The ID assigned by kleinanzeigen.de
 created_on:  # ISO timestamp when the ad was first published
 updated_on:  # ISO timestamp when the ad was last published
 content_hash:  # Hash of the ad content, used to detect changes
+images_hash:  # Fingerprint of the image files (content and order) as of the last successful publish/update
 repost_count:  # How often the ad has been (re)published; used for automatic price reductions
 price_reduction_count:  # Auto-managed reduction cycle counter (starts at 0); used with price to recompute effective reduced price
 online_state:  # State of the ad on kleinanzeigen.de as of the last sync-status run (e.g. active, paused = reserved, inactive)
@@ -424,6 +425,13 @@ expires_on:  # Expiry date of the ad on kleinanzeigen.de as of the last sync-sta
 ```
 
 `price_reduction_count` is maintained by the bot after successful runs and should not be edited manually.
+
+`images_hash` is written after every successful `publish` and `update`. It is a SHA-256 over the content of the image files in
+their configured order, so renaming or moving a file keeps it, while replacing a file's content, reordering, adding, or removing
+images changes it. `update` uses it to keep the images that are already online when they did not change, instead of removing and
+uploading all of them again. It re-uploads all images when the field is missing (e.g. ad files from older versions), when the
+images changed, or when the number of images shown in the edit form differs from the configured number. `publish` always uploads
+all images. The field is not part of `content_hash`, and a re-download drops it.
 
 `online_state` and `expires_on` are written only by `kleinanzeigen-bot sync-status`. They are a snapshot of the website at the time of
 that run (other commands such as `publish`, `extend` or `reserve` do not update them), so run `sync-status` again to refresh them.

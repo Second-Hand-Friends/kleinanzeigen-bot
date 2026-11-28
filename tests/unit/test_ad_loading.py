@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from kleinanzeigen_bot.ad_loading import (
     check_ad_changed,
     check_ad_republication,
+    compute_images_hash,
     discover_ad_files,
     is_valid_ads_selector,
     load_ads,
@@ -249,6 +250,69 @@ class TestResolveAdImages:
 
         with pytest.raises(AssertionError, match = "Unsupported image file type"):
             resolve_ad_images(str(ad_file), ["*.bmp"])
+
+
+# --------------------------------------------------------------------------- #
+# compute_images_hash
+# --------------------------------------------------------------------------- #
+
+
+class TestComputeImagesHash:
+    """Focused tests for compute_images_hash."""
+
+    @staticmethod
+    def _write_images(tmp_path:Path) -> tuple[str, str]:
+        image_a = tmp_path / "a.jpg"
+        image_b = tmp_path / "b.jpg"
+        image_a.write_bytes(b"image-a")
+        image_b.write_bytes(b"image-b")
+        return str(image_a), str(image_b)
+
+    @pytest.mark.parametrize("images", [None, []])
+    def test_no_images_returns_none(self, images:list[str] | None) -> None:
+        assert compute_images_hash(images) is None
+
+    def test_is_stable_for_same_files(self, tmp_path:Path) -> None:
+        image_a, image_b = self._write_images(tmp_path)
+
+        first = compute_images_hash([image_a, image_b])
+
+        assert first is not None
+        assert compute_images_hash([image_a, image_b]) == first
+
+    def test_ignores_paths(self, tmp_path:Path) -> None:
+        """Renaming or moving a file must keep the fingerprint (e.g. local path renaming after a new ad ID)."""
+        image_a, image_b = self._write_images(tmp_path)
+        before = compute_images_hash([image_a, image_b])
+
+        renamed_a = tmp_path / "renamed" / "first.jpg"
+        renamed_a.parent.mkdir()
+        Path(image_a).rename(renamed_a)
+
+        assert compute_images_hash([str(renamed_a), image_b]) == before
+
+    def test_order_changes_hash(self, tmp_path:Path) -> None:
+        image_a, image_b = self._write_images(tmp_path)
+
+        assert compute_images_hash([image_a, image_b]) != compute_images_hash([image_b, image_a])
+
+    def test_content_change_changes_hash(self, tmp_path:Path) -> None:
+        image_a, image_b = self._write_images(tmp_path)
+        before = compute_images_hash([image_a, image_b])
+
+        Path(image_b).write_bytes(b"image-b-edited")
+
+        assert compute_images_hash([image_a, image_b]) != before
+
+    def test_added_or_removed_image_changes_hash(self, tmp_path:Path) -> None:
+        image_a, image_b = self._write_images(tmp_path)
+
+        assert compute_images_hash([image_a]) != compute_images_hash([image_a, image_b])
+
+    def test_unreadable_file_returns_none(self, tmp_path:Path) -> None:
+        image_a, _image_b = self._write_images(tmp_path)
+
+        assert compute_images_hash([image_a, str(tmp_path / "missing.jpg")]) is None
 
 
 # --------------------------------------------------------------------------- #
