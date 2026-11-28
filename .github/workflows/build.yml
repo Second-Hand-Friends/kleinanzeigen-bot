@@ -519,7 +519,6 @@ jobs:
 
     permissions:
       contents: write  # to delete/create GitHub releases
-      packages: write  # to delete untagged docker images
 
     # run on 'main' and 'release' branch when:
     #   – build succeeded, AND
@@ -555,15 +554,8 @@ jobs:
         fetch-depth: 0
 
 
-    - name: Delete untagged docker image
-      continue-on-error: true
-      uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5.0.0
-      with:
-        token: ${{ github.token }}
-        delete-only-untagged-versions: true
-        package-name: kleinanzeigen-bot
-        package-type: container
-
+    # Untagged manifests can still be referenced by the published multi-arch indexes.
+    # Do not delete container versions as part of release publication.
 
     - name: Download build artifacts
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
