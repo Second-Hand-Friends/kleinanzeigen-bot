@@ -35,8 +35,6 @@ def test_save_dict_normalizes_unicode_paths(tmp_path:Path) -> None:
     an NFD path is passed (e.g., "ä" as "a" + combining diacritic vs single character).
     It should normalize to NFC and use the existing NFC directory.
     """
-    from kleinanzeigen_bot.utils import dicts  # noqa: PLC0415
-
     # Create directory with NFC normalization (as sanitize_folder_name does)
     title_nfc = unicodedata.normalize("NFC", "KitchenAid Zuhälter - nie benutzt")
     nfc_dir = tmp_path / f"ad_12345_{title_nfc}"
@@ -54,10 +52,6 @@ def test_save_dict_normalizes_unicode_paths(tmp_path:Path) -> None:
     assert len(nfc_files) == 1, "Should have exactly one file in NFC directory"
     assert nfc_files[0].name == "ad_12345.yaml"
     assert dicts.load_dict(str(nfc_files[0])) == {"test": "data", "title": title_nfc}
-    reference = nfc_dir / "reference-mode"
-    reference.write_text("", encoding = "utf-8")
-    assert stat.S_IMODE(nfc_files[0].stat().st_mode) == stat.S_IMODE(reference.stat().st_mode)
-    reference.unlink()
 
     # On macOS/APFS, the filesystem normalizes both NFC and NFD to the same directory
     # On Linux ext4, NFC normalization in save_dict ensures it uses the existing directory
@@ -264,6 +258,15 @@ def test_failed_commit_preserves_existing_file_and_cleans_up(
         assert len(set(temporary_names)) == 2, "separate saves must not share a temporary filename"
 
 
+@pytest.mark.skipif(os.name != "posix", reason = "POSIX file permissions")
+@pytest.mark.parametrize("kind", ["yaml", "json", "model"])
+def test_new_documents_are_private(tmp_path:Path, kind:str) -> None:
+    """New documents must not inherit a permissive umask's group or other access."""
+    filepath = tmp_path / ("ad.json" if kind == "json" else "ad.yaml")
+    _save_sample(filepath, kind)
+    assert stat.S_IMODE(filepath.stat().st_mode) & 0o077 == 0
+
+
 def test_atomic_save_does_not_bypass_readonly_file_permissions(tmp_path:Path) -> None:
     """Directory write access must not grant permission to overwrite a read-only document."""
     filepath = tmp_path / "ad.yaml"
@@ -281,22 +284,22 @@ def test_atomic_save_does_not_bypass_readonly_file_permissions(tmp_path:Path) ->
         filepath.chmod(0o600)
 
 
-@pytest.mark.parametrize(("kind", "suffix", "header"), [
-    ("yaml", ".yaml", None),
-    ("yaml", ".yml", "# Ad configuration"),
-    ("json", ".json", None),
-    ("model", ".yaml", None),
-    ("model", ".yaml", "# Model configuration"),
+@pytest.mark.parametrize(("kind", "suffix", "header", "mode"), [
+    ("yaml", ".yaml", None, 0o600),
+    ("yaml", ".yml", "# Ad configuration", 0o640),
+    ("json", ".json", None, 0o600),
+    ("model", ".yaml", None, 0o600),
+    ("model", ".yaml", "# Model configuration", 0o640),
 ])
 @pytest.mark.parametrize("via_symlink", [False, True])
 def test_save_roundtrip_preserves_permissions_and_symlinks(
-    tmp_path:Path, kind:str, suffix:str, header:str | None, via_symlink:bool,
+    tmp_path:Path, kind:str, suffix:str, header:str | None, mode:int, via_symlink:bool,
 ) -> None:
-    """Keep document formatting, private-file permissions and a symlink's target semantics."""
+    """Keep document formatting, existing permissions and a symlink's target semantics."""
     filepath = tmp_path / f"ad{suffix}"
     target = tmp_path / "linked.data" if via_symlink else filepath
     target.write_text("original", encoding = "utf-8")
-    target.chmod(0o600)
+    target.chmod(mode)
     original_stat = target.stat()
     if via_symlink:
         try:

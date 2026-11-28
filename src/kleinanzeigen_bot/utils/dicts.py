@@ -3,6 +3,7 @@
 # SPDX-ArtifactOfProjectHomePage: https://github.com/Second-Hand-Friends/kleinanzeigen-bot/
 import copy, json, os, unicodedata  # isort: skip
 import stat
+import sys
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Generator
@@ -138,16 +139,16 @@ def _atomic_text_writer(filepath:Path) -> Generator[TextIO, None, None]:
         os.close(os.open(destination, os.O_WRONLY))
 
     temporary = destination.parent / f".kleinanzeigen-bot-{uuid.uuid4().hex}.tmp"
-    # Existing documents remain private while staged; new files retain open(..., "w")'s umask behavior.
+    # Stage documents privately, including newly created ad/config files.
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
-    fd = os.open(temporary, flags, 0o600 if previous is not None else 0o666)
+    fd = os.open(temporary, flags, 0o600)
     try:
         with os.fdopen(fd, "w", encoding = "utf-8") as file:
             yield file
             file.flush()
             os.fsync(file.fileno())
         if previous is not None:
-            if os.name == "posix":
+            if sys.platform != "win32":
                 current = temporary.stat()
                 if (current.st_uid, current.st_gid) != (previous.st_uid, previous.st_gid):
                     os.chown(temporary, previous.st_uid, previous.st_gid)

@@ -88,6 +88,8 @@ kleinanzeigen-bot --config /path/to/config.yaml publish
 
 Valid file extensions: `.json`, `.yaml`, `.yml`
 
+On POSIX systems (Linux/macOS), newly saved configuration, ad and state files are created with owner-only permissions (`0600`, subject to the process umask). Saving an existing file preserves its permission mode and POSIX owner/group. Atomic replacement does not preserve custom ACLs or update other hard-link aliases.
+
 ## Configuration Structure
 
 ### ad_files
