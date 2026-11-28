@@ -83,7 +83,7 @@ jobs:
         - os: macos-latest  # ARM
           PYTHON_VERSION: "3.12"
           PUBLISH_RELEASE: true
-        - os: ubuntu-latest
+        - os: ubuntu-24.04  # Keep the bundled CPython compatible with CPUs without AVX.
           PYTHON_VERSION: "3.12"
           PUBLISH_RELEASE: true
         - os: ubuntu-24.04-arm  # https://github.com/actions/partner-runner-images#available-images
@@ -279,6 +279,13 @@ jobs:
         pdm run app help
         pdm run app version
         pdm run app verify
+
+
+    - name: Check Linux amd64 runtime without AVX
+      if: matrix.os == 'ubuntu-24.04' && matrix.PUBLISH_RELEASE
+      run: |
+        sudo apt-get install -y --no-install-recommends qemu-user
+        qemu-x86_64 -cpu Nehalem "$(pdm info --python)" -m kleinanzeigen_bot version
 
 
     - name: "Install: binutils (strip)"
@@ -565,7 +572,7 @@ jobs:
       run: |
         mv artifacts-macos-15-intel/kleinanzeigen-bot kleinanzeigen-bot-darwin-amd64
         mv artifacts-macos-latest/kleinanzeigen-bot kleinanzeigen-bot-darwin-arm64
-        mv artifacts-ubuntu-latest/kleinanzeigen-bot kleinanzeigen-bot-linux-amd64
+        mv artifacts-ubuntu-24.04/kleinanzeigen-bot kleinanzeigen-bot-linux-amd64
         mv artifacts-ubuntu-24.04-arm/kleinanzeigen-bot kleinanzeigen-bot-linux-arm64
         mv artifacts-windows-latest/kleinanzeigen-bot-uncompressed.exe kleinanzeigen-bot-windows-amd64-uncompressed.exe
         mv artifacts-windows-latest/kleinanzeigen-bot.exe kleinanzeigen-bot-windows-amd64.exe
