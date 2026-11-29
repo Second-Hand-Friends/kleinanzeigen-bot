@@ -62,12 +62,14 @@ async def open_ad_for_edit(web:WebScrapingMixin, *, root_url:str, ad_id:int | No
     """Open the edit form by its link; if the site does not show it, reach it through the site navigation
     (home → Meins → Meine Anzeigen → edit), which preserves the session context."""
     if ad_id is not None:
-        await web.web_open(f"{root_url}/p-anzeige-bearbeiten.html?adId={ad_id}", reload_if_already_open = True)
-        await web.dismiss_consent_banner()
-        if await web.web_probe(By.ID, "ad-title", timeout = web.timeout("quick_dom")) is not None:
-            LOG.info("Opened edit form for ad %s directly", ad_id)
-            return
-        LOG.info("Edit form for ad %s not shown on its direct link; using the ad overview", ad_id)
+        try:
+            await web.web_open(f"{root_url}/p-anzeige-bearbeiten.html?adId={ad_id}", reload_if_already_open = True)
+            await web.dismiss_consent_banner()
+            if await web.web_probe(By.ID, "ad-title", timeout = web.timeout("quick_dom")) is not None:
+                LOG.info("Opened edit form for ad %s directly", ad_id)
+                return
+        except TimeoutError:
+            LOG.info("Edit form for ad %s not shown on its direct link; using the ad overview", ad_id)
     await web.web_open(root_url, reload_if_already_open = True)
     await web.dismiss_consent_banner()
     # otherwise the overview reopens on the page and search left by the previous ad

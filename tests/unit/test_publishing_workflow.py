@@ -1616,6 +1616,30 @@ async def test_open_ad_for_edit_uses_overview_clicks(test_bot:KleinanzeigenBot, 
 
 
 @pytest.mark.asyncio
+async def test_open_ad_for_edit_falls_back_when_the_direct_link_times_out(test_bot:KleinanzeigenBot) -> None:
+    """A TimeoutError on the direct edit link is treated as 'form not shown', so the overview fallback still runs."""
+    async def timed_out_open(url:str, **_kwargs:Any) -> None:
+        if "p-anzeige-bearbeiten" in url:
+            raise TimeoutError
+
+    with (
+        patch.object(test_bot, "web_open", new_callable = AsyncMock, side_effect = timed_out_open) as open_mock,
+        patch.object(test_bot, "dismiss_consent_banner", new_callable = AsyncMock),
+        patch.object(test_bot, "reset_ad_overview_state", new_callable = AsyncMock) as reset_mock,
+        patch.object(test_bot, "web_click", new_callable = AsyncMock) as click_mock,
+        patch.object(test_bot, "web_probe", new_callable = AsyncMock, return_value = MagicMock()) as probe_mock,
+        patch.object(test_bot, "navigate_paginated_ad_overview", new_callable = AsyncMock, return_value = True) as navigate_mock,
+    ):
+        await open_ad_for_edit(test_bot, root_url = test_bot.root_url, ad_id = 12345, max_pages = 11)
+
+    open_mock.assert_awaited_with(test_bot.root_url, reload_if_already_open = True)
+    probe_mock.assert_not_awaited()
+    reset_mock.assert_awaited_once()
+    click_mock.assert_awaited()
+    navigate_mock.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_open_ad_for_edit_uses_the_direct_link_when_the_form_shows(test_bot:KleinanzeigenBot) -> None:
     """The edit form reached by its link needs no walk through the ad overview."""
     with (
