@@ -779,7 +779,8 @@ async def fill_image_section(web:WebScrapingMixin, ad_cfg:Ad, *, mode:AdUpdateSt
             remaining_markers = await web._web_find_all_once(By.CSS_SELECTOR, hidden_marker_selector, quick_dom)  # noqa: SLF001 - WebScrapingMixin fast marker probe
             verified_count = sum(1 for marker in remaining_markers if get_marker_value(marker))
         except TimeoutError:
-            verified_count = 0
+            LOG.warning(" -> could not verify image removals after cleanup; assuming the previous images are still attached")
+            verified_count = existing_image_count
         if verified_count:
             LOG.warning(
                 " -> %d existing image marker(s) survived removal; treating the current form state as the baseline",
@@ -819,7 +820,7 @@ async def upload_images(web:WebScrapingMixin, ad_cfg:Ad) -> None:
     quick_dom_timeout = web.timeout("quick_dom")
 
     # Capture marker baseline before this upload attempt to avoid counting stale values
-    baseline_marker_count, baseline_marker_elements = await count_processed_markers(web, hidden_marker_selector, quick_dom_timeout)
+    baseline_marker_count, _baseline_marker_elements = await count_processed_markers(web, hidden_marker_selector, quick_dom_timeout)
 
     if baseline_marker_count:
         LOG.debug(" -> detected %d pre-existing image marker(s) before upload", baseline_marker_count)
@@ -836,10 +837,8 @@ async def upload_images(web:WebScrapingMixin, ad_cfg:Ad) -> None:
     LOG.info(" -> waiting for %s to be processed...", pluralize("image", ad_cfg.images))
 
     async def count_processed_images() -> int:
-        """Count processed uploads, ignoring a baseline that was never cleared."""
+        """Count markers populated by this upload, ignoring leftovers the cleanup could not clear."""
         current_count, _markers = await count_processed_markers(web, hidden_marker_selector, quick_dom_timeout)
-        if current_count >= expected_count:
-            return expected_count
         return max(0, current_count - baseline_marker_count)
 
     async def check_thumbnails_uploaded() -> bool:
@@ -852,8 +851,8 @@ async def upload_images(web:WebScrapingMixin, ad_cfg:Ad) -> None:
     try:
         await web.web_await(check_thumbnails_uploaded, timeout = web.timeout("image_upload"), timeout_error_message = _("Image upload timeout exceeded"))
     except TimeoutError as ex:
-        # Get current count for better error message
-        current_count = await count_processed_images()
+        # Count the markers now; baseline_marker_elements is the pre-upload state, not the timeout state.
+        current_count, populated_markers = await count_processed_markers(web, hidden_marker_selector, quick_dom_timeout)
         raise TimeoutError(
             _(
                 "Not all images were uploaded within timeout. Expected %(expected)d, found %(found)d processed images. "
@@ -861,8 +860,8 @@ async def upload_images(web:WebScrapingMixin, ad_cfg:Ad) -> None:
             )
             % {
                 "expected": expected_count,
-                "found": current_count,
-                "form": len(baseline_marker_elements),
+                "found": max(0, current_count - baseline_marker_count),
+                "form": len(populated_markers),
             }
         ) from ex
 

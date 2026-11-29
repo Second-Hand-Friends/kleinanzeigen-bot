@@ -1437,14 +1437,14 @@ class TestImageUploadProcessedMarkerFallback:
             patch.object(test_bot, "web_sleep", new_callable = AsyncMock),
             patch("kleinanzeigen_bot.publishing_form.upload_images", new_callable = AsyncMock) as mock_upload,
         ):
-            await fill_image_section(test_bot, ad_cfg)
+            await fill_image_section(test_bot, ad_cfg, mode = AdUpdateStrategy.REPLACE)
 
         mock_upload.assert_awaited_once_with(test_bot, ad_cfg)
         assert probe_mock.await_count == 1, "a surviving marker must not trigger more remove attempts"
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(("baseline_count", "post_count", "expected_found"), [
-        pytest.param(2, 2, 2, id = "issue-1418-stale-baseline-hides-all-uploads"),
+        pytest.param(2, 2, 0, id = "stale-baseline-hides-uploads"),
         pytest.param(0, 1, 1, id = "one-new-marker"),
     ])
     async def test_upload_images_timeout_reports_processed_count(
@@ -1456,7 +1456,7 @@ class TestImageUploadProcessedMarkerFallback:
         post_count:int,
         expected_found:int,
     ) -> None:
-        """Upload timeout should report the correct processed-marker count based on baseline vs post-upload markers."""
+        """Upload timeout should report the processed-upload count and the currently populated markers."""
         ad_cfg, image_a, image_b = self._build_two_image_ad(base_ad_config, tmp_path)
 
         file_input = MagicMock()
@@ -1477,7 +1477,11 @@ class TestImageUploadProcessedMarkerFallback:
             raise TimeoutError("Image upload timeout exceeded")
 
         with (
-            pytest.raises(TimeoutError, match = rf"Expected 2, found {expected_found} processed"),
+            pytest.raises(
+                TimeoutError,
+                match = rf"Expected 2, found {expected_found} processed.*"
+                rf"The form currently shows {post_count} populated image marker\(s\)",
+            ),
             self._mock_upload_dependencies(test_bot, file_input, find_all_side_effect, await_timeout),
         ):
             await upload_images(test_bot, ad_cfg)
@@ -1486,23 +1490,23 @@ class TestImageUploadProcessedMarkerFallback:
         file_input.send_file.assert_any_await(image_b)
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(("baseline_count", "post_count", "expect_success"), [
-        pytest.param(0, 2, True, id = "no_baseline"),
-        pytest.param(1, 3, True, id = "one_stale_plus_two_new"),
-        pytest.param(2, 4, True, id = "two_stale_plus_two_new"),
-        pytest.param(2, 2, True, id = "issue-1418-stale-baseline-hides-all-uploads"),
-        pytest.param(1, 1, False, id = "reused_single_slot_stays_incomplete"),
+    @pytest.mark.parametrize(("baseline_count", "post_count", "expect_success", "expected_found"), [
+        pytest.param(0, 2, True, 2, id = "no_baseline"),
+        pytest.param(1, 3, True, 2, id = "one_stale_plus_two_new"),
+        pytest.param(2, 4, True, 2, id = "two_stale_plus_two_new"),
+        pytest.param(1, 1, False, 0, id = "reused_single_slot_stays_incomplete"),
     ])
     async def test_upload_images_marker_delta_determines_completion(
         self,
         test_bot:KleinanzeigenBot,
         base_ad_config:dict[str, Any],
-        tmp_path:Path,
+        tmp_path:Path, *,
         baseline_count:int,
         post_count:int,
         expect_success:bool,
+        expected_found:int,
     ) -> None:
-        """Completion needs all expected markers populated, not just a positive delta."""
+        """Completion needs as many markers as this upload produced; surviving leftovers never count."""
         ad_cfg, image_a, image_b = self._build_two_image_ad(base_ad_config, tmp_path)
 
         file_input = MagicMock()
@@ -1527,7 +1531,7 @@ class TestImageUploadProcessedMarkerFallback:
             if expect_success:
                 await upload_images(test_bot, ad_cfg)
             else:
-                with pytest.raises(TimeoutError):
+                with pytest.raises(TimeoutError, match = rf"Expected 2, found {expected_found} processed"):
                     await upload_images(test_bot, ad_cfg)
 
         file_input.send_file.assert_any_await(image_a)

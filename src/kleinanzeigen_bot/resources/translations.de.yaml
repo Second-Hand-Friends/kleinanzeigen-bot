@@ -379,6 +379,7 @@ kleinanzeigen_bot/publishing_form.py:
   fill_image_section:
     "Image cleanup failed before upload. Removed %(removed)d of %(total)d existing images.": "Bildbereinigung vor dem Hochladen fehlgeschlagen. %(removed)d von %(total)d vorhandenen Bildern wurden entfernt."
     " -> %d existing image marker(s) survived removal; treating the current form state as the baseline": " -> %d vorhandene Bildmarker wurden beim Entfernen nicht entfernt; der aktuelle Formularzustand wird als Ausgangswert verwendet"
+    " -> could not verify image removals after cleanup; assuming the previous images are still attached": " -> Bildentfernungen nach der Bereinigung konnten nicht geprüft werden; es wird angenommen, dass die bisherigen Bilder noch angehängt sind"
     " -> removed %d existing image(s) before upload": " -> %d vorhandene Bilder vor dem Hochladen entfernt"
 
   set_pricing_fields:
