@@ -141,6 +141,22 @@ def test_synced_online_status_does_not_influence_content_hash() -> None:
 
 
 @pytest.mark.unit
+def test_images_hash_does_not_influence_content_hash() -> None:
+    """images_hash records what is online; storing it must never mark an ad as changed."""
+    base_ad_cfg = {
+        "id": "123456789",
+        "title": "Test Ad Title",
+        "category": "160",
+        "description": "Test Description",
+        "price_type": "NEGOTIABLE",
+    }
+
+    hash_without_fingerprint = AdPartial.model_validate(base_ad_cfg).update_content_hash().content_hash
+    hash_with_fingerprint = AdPartial.model_validate(base_ad_cfg | {"images_hash": "abc"}).update_content_hash().content_hash
+    assert hash_without_fingerprint == hash_with_fingerprint
+
+
+@pytest.mark.unit
 def test_shipping_costs() -> None:
     minimal_ad_cfg = {
         "id": "123456789",

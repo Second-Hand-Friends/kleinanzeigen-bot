@@ -4,6 +4,7 @@
 
 """Publishing form sections."""
 
+import asyncio
 import json
 import re
 from collections.abc import Mapping, Sequence
@@ -20,6 +21,7 @@ from .ad_form_helpers import (
     normalize_condition,
     xpath_literal,
 )
+from .ad_loading import compute_images_hash
 from .model.ad_model import (
     CARRIER_CODE_BY_OPTION,
     CARRIER_CODES_BY_SIZE,
@@ -697,13 +699,47 @@ async def set_contact_fields(web:WebScrapingMixin, contact:Contact) -> None:
                 LOG.warning("Could not set contact phone despite visible phone field: %s", ex)
 
 
-async def fill_image_section(web:WebScrapingMixin, ad_cfg:Ad) -> None:
-    """Upload images and fill the image section of the publishing form."""
-    #############################
-    # delete previous images to ensure a clean slate
-    # (needed for MODIFY because we don't know which changed,
-    #  and as defensive cleanup when the form is pre-populated with thumbnails)
-    #############################
+async def _can_keep_existing_images(ad_cfg:Ad, existing_image_count:int) -> bool:
+    """Return ``True`` when an update can keep the images already attached to the ad.
+
+    The images are kept only when the fingerprint stored after the last
+    successful publish/update matches the current image files and the edit
+    form shows exactly as many images as are configured. In every other case
+    (no images configured, no stored fingerprint, changed or unreadable files,
+    count mismatch) the caller falls back to removing and re-uploading all images.
+    """
+    if not ad_cfg.images:
+        return False
+
+    configured_count = len(ad_cfg.images)
+    if not ad_cfg.images_hash:
+        LOG.info(" -> no image fingerprint from a previous publish/update, re-uploading all images")
+        return False
+
+    current_hash = await asyncio.to_thread(compute_images_hash, ad_cfg.images)
+    if current_hash != ad_cfg.images_hash:
+        LOG.info(" -> images changed since the last publish/update, re-uploading all images")
+        return False
+
+    if existing_image_count != configured_count:
+        LOG.info(
+            " -> edit form shows %d image(s) but %d are configured, re-uploading all images",
+            existing_image_count,
+            configured_count,
+        )
+        return False
+
+    LOG.info(" -> images unchanged since the last publish/update, keeping %d image(s) already online", existing_image_count)
+    return True
+
+
+async def fill_image_section(web:WebScrapingMixin, ad_cfg:Ad, *, mode:AdUpdateStrategy) -> None:
+    """Upload images and fill the image section of the publishing form.
+
+    In MODIFY mode the images already attached to the ad are kept when they did
+    not change since the last successful publish/update (see
+    :func:`_can_keep_existing_images`); otherwise all images are replaced.
+    """
     remove_button_selector = "button[aria-label='Bild entfernen']"
     hidden_marker_selector = "input[name^='adImages'][name$='.url']"
     quick_dom = web.timeout("quick_dom")
@@ -715,6 +751,14 @@ async def fill_image_section(web:WebScrapingMixin, ad_cfg:Ad) -> None:
     except TimeoutError:
         existing_image_count = 0
 
+    if mode == AdUpdateStrategy.MODIFY and await _can_keep_existing_images(ad_cfg, existing_image_count):
+        return
+
+    #############################
+    # delete previous images to ensure a clean slate
+    # (needed for MODIFY when the images changed or their state is unknown,
+    #  and as defensive cleanup when the form is pre-populated with thumbnails)
+    #############################
     if existing_image_count:
         for idx in range(existing_image_count):
             remove_btn = await web.web_probe(By.CSS_SELECTOR, remove_button_selector, timeout = quick_dom)
@@ -1625,4 +1669,4 @@ async def fill_ad_form(
 
     await set_contact_fields(web, ad_cfg.contact)
 
-    await fill_image_section(web, ad_cfg)
+    await fill_image_section(web, ad_cfg, mode = mode)

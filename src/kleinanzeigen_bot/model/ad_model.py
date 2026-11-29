@@ -201,6 +201,11 @@ class AdPartial(ContextualModel):
     created_on:datetime | None = _ISO_DATETIME()
     updated_on:datetime | None = _ISO_DATETIME()
     content_hash:str | None = _OPTIONAL()
+    images_hash:str | None = Field(
+        default = None,
+        description = "auto-managed: fingerprint of the image files (content and order) as of the last successful publish/update; "
+                      "lets 'update' keep unchanged images online instead of uploading them again",
+    )
     online_state:str | None = Field(
         default = None,
         description = "auto-managed: state of the ad on kleinanzeigen.de as of the last sync-status run "
@@ -283,6 +288,7 @@ class AdPartial(ContextualModel):
                 "created_on",
                 "updated_on",
                 "content_hash",
+                "images_hash",
                 "repost_count",
                 "price_reduction_count",
                 "online_state",

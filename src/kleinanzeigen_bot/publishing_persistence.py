@@ -6,6 +6,7 @@ from gettext import gettext as _
 from pathlib import Path
 from typing import Any
 
+from . import ad_loading as _ad_loading
 from . import local_path_renaming as _local_path_renaming
 from .model.ad_model import Ad, AdPartial, AdUpdateStrategy
 from .model.config_model import Config
@@ -70,10 +71,13 @@ def persist_published_ad(
     *,
     config:Config,
 ) -> None:
-    """Write the published ad ID, hash, timestamps, and counters back to the
+    """Write the published ad ID, hashes, timestamps, and counters back to the
     YAML file, then rename local paths to match the new ID."""
     is_first_publish = old_ad_id is None
     ad_cfg_orig["id"] = ad_id
+    # Fingerprint the images that are now online before local renames move the
+    # files. Only contents and order are hashed, so renames do not affect it.
+    images_hash = _ad_loading.compute_images_hash(ad_cfg.images)
     # Rename referenced images before hashing/saving so the YAML content and
     # content_hash reflect only image file renames that actually succeeded.
     image_result = _local_path_renaming.rename_referenced_local_image_files_after_id_change(
@@ -90,6 +94,13 @@ def persist_published_ad(
     # Update content hash after successful publication
     # Calculate hash on original config to ensure consistent comparison on restart
     ad_cfg_orig["content_hash"] = AdPartial.model_validate(ad_cfg_orig).update_content_hash().content_hash
+    # Remember which images are online so a later update can keep them when
+    # they did not change. Without a fingerprint, updates re-upload all images.
+    if images_hash:
+        ad_cfg_orig["images_hash"] = images_hash
+    else:
+        ad_cfg_orig.pop("images_hash", None)
+    ad_cfg.images_hash = images_hash
     published_at = _misc.now().isoformat(timespec = "seconds")
     ad_cfg_orig["updated_on"] = published_at
     if is_first_publish and not ad_cfg.created_on:

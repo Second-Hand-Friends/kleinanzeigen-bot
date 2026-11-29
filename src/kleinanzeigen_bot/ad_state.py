@@ -20,6 +20,7 @@ RESET_FIELDS:Final[frozenset[str]] = frozenset({
     "created_on",
     "updated_on",
     "content_hash",
+    "images_hash",
     "repost_count",
     "price_reduction_count",
 })
@@ -50,6 +51,7 @@ def apply_after_delete_policy(
         ad_cfg.created_on = None
         ad_cfg.updated_on = None
         ad_cfg.content_hash = None
+        ad_cfg.images_hash = None
         ad_cfg.repost_count = 0
         ad_cfg.price_reduction_count = 0
         return True

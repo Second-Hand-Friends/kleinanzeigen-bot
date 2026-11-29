@@ -11,12 +11,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from kleinanzeigen_bot import (
+    ad_loading as _ad_loading,
+)
+from kleinanzeigen_bot import (
     local_path_renaming as _local_path_renaming,
 )
 from kleinanzeigen_bot import publishing_persistence
 from kleinanzeigen_bot.app import KleinanzeigenBot
 from kleinanzeigen_bot.local_path_renaming import ImageRenameResult, LocalPathRenameResult, RenameStatus
-from kleinanzeigen_bot.model.ad_model import Ad, AdUpdateStrategy
+from kleinanzeigen_bot.model.ad_model import Ad, AdPartial, AdUpdateStrategy
 from kleinanzeigen_bot.model.config_model import Config
 from kleinanzeigen_bot.publishing_workflow import PostPublishPersistenceError
 
@@ -366,6 +369,125 @@ class TestPersistPublishedAdSaveRollback:
             )
 
         assert ad_cfg_orig["images"] == ["new_image.jpg"]
+
+
+class TestPersistPublishedAdImagesHash:
+    """Tests for the image fingerprint written by persist_published_ad."""
+
+    @staticmethod
+    def _make_ad_cfg_orig() -> dict[str, Any]:
+        """Minimal ad_cfg_orig with required fields for AdPartial validation."""
+        return {
+            "title": "Test Ad Title",
+            "description": "Test description for the ad listing.",
+            "type": "OFFER",
+            "category": "160",
+        }
+
+    @staticmethod
+    def _persist(ad:Ad, ad_cfg_orig:dict[str, Any], mode:AdUpdateStrategy, image_rename_result:Any = None) -> None:
+        rename_patch = (
+            patch("kleinanzeigen_bot.local_path_renaming.rename_referenced_local_image_files_after_id_change",
+                  side_effect = image_rename_result)
+            if callable(image_rename_result) else
+            patch("kleinanzeigen_bot.local_path_renaming.rename_referenced_local_image_files_after_id_change",
+                  return_value = _make_image_rename_result())
+        )
+        with (
+            rename_patch,
+            patch("kleinanzeigen_bot.local_path_renaming.rename_local_ad_file_and_folder_after_id_change",
+                  return_value = _local_path_renaming.LocalPathRenameResult(
+                      ad_file = Path("test.yaml"),
+                      file_status = RenameStatus.SAME,
+                      folder_status = RenameStatus.SAME,
+                  )),
+            patch("kleinanzeigen_bot.utils.dicts.save_dict"),
+            patch("kleinanzeigen_bot.utils.misc.now"),
+        ):
+            publishing_persistence.persist_published_ad(
+                ad_file = "test.yaml",
+                ad_cfg = ad,
+                ad_cfg_orig = ad_cfg_orig,
+                old_ad_id = 12345,
+                ad_id = 12345,
+                mode = mode,
+                config = _make_config(),
+            )
+
+    @staticmethod
+    def _write_images(tmp_path:Path) -> list[str]:
+        images = []
+        for name in ("a.jpg", "b.jpg"):
+            image = tmp_path / name
+            image.write_bytes(name.encode())
+            images.append(str(image))
+        return images
+
+    @pytest.mark.parametrize("mode", [AdUpdateStrategy.REPLACE, AdUpdateStrategy.MODIFY])
+    def test_stores_fingerprint_after_success(self, tmp_path:Path, mode:AdUpdateStrategy) -> None:
+        """Both publish and update record the fingerprint of the images that are now online."""
+        images = self._write_images(tmp_path)
+        ad = _make_min_ad()
+        ad.images = images
+        ad_cfg_orig = self._make_ad_cfg_orig()
+
+        self._persist(ad, ad_cfg_orig, mode)
+
+        expected = _ad_loading.compute_images_hash(images)
+        assert expected is not None
+        assert ad_cfg_orig["images_hash"] == expected
+        assert ad.images_hash == expected
+
+    def test_removes_stale_fingerprint_without_images(self) -> None:
+        """An ad without images must not keep a fingerprint from earlier images."""
+        ad = _make_min_ad()
+        ad.images_hash = "stale"
+        ad_cfg_orig = self._make_ad_cfg_orig() | {"images_hash": "stale"}
+
+        self._persist(ad, ad_cfg_orig, AdUpdateStrategy.MODIFY)
+
+        assert "images_hash" not in ad_cfg_orig
+        assert ad.images_hash is None
+
+    def test_fingerprint_is_taken_before_local_image_renames(self, tmp_path:Path) -> None:
+        """Local path renaming moves the image files; the fingerprint must still describe their content."""
+        images = self._write_images(tmp_path)
+        expected = _ad_loading.compute_images_hash(images)
+        ad = _make_min_ad()
+        ad.images = images
+        ad_cfg_orig = self._make_ad_cfg_orig() | {"images": ["a.jpg", "b.jpg"]}
+
+        def rename_images(*_:Any, **__:Any) -> ImageRenameResult:
+            renamed:list[tuple[Path, Path]] = []
+            for image in images:
+                old_path = Path(image)
+                new_path = old_path.with_name(f"renamed_{old_path.name}")
+                old_path.rename(new_path)
+                renamed.append((old_path, new_path))
+            return ImageRenameResult(
+                renamed_count = len(renamed),
+                blocked_count = 0,
+                updated_images = [new.name for _old, new in renamed],
+                renamed_paths = renamed,
+            )
+
+        self._persist(ad, ad_cfg_orig, AdUpdateStrategy.REPLACE, image_rename_result = rename_images)
+
+        assert ad_cfg_orig["images"] == ["renamed_a.jpg", "renamed_b.jpg"]
+        assert ad_cfg_orig["images_hash"] == expected
+
+    def test_fingerprint_does_not_change_content_hash(self, tmp_path:Path) -> None:
+        """images_hash is metadata and must not make the ad count as changed."""
+        images = self._write_images(tmp_path)
+        ad = _make_min_ad()
+        ad.images = images
+        ad_cfg_orig = self._make_ad_cfg_orig()
+
+        self._persist(ad, ad_cfg_orig, AdUpdateStrategy.MODIFY)
+
+        # Timestamps are mocked here and excluded from content_hash anyway.
+        without_fingerprint = {k: v for k, v in ad_cfg_orig.items() if k not in {"images_hash", "created_on", "updated_on"}}
+        assert ad_cfg_orig["content_hash"] == AdPartial.model_validate(without_fingerprint).update_content_hash().content_hash
 
 
 @pytest.mark.asyncio
