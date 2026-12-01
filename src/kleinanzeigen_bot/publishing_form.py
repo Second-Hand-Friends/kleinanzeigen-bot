@@ -1082,7 +1082,8 @@ async def _set_configured_shipping_options(
     except TimeoutError as ex:
         # Some categories (e.g. services like 210/280) render no shipping fieldset at all.
         # Retrying can't fix that, the ad's category or shipping_type has to change.
-        if await web.web_probe(By.ID, "ad-shipping-enabled", timeout = short_timeout) is None:
+        # Probe with the full default timeout so a slow-rendering page isn't mistaken for a category without shipping.
+        if await web.web_probe(By.ID, "ad-shipping-enabled", timeout = web.timeout("default")) is None:
             raise AdFormValidationError(
                 _("Category '%s' does not offer shipping. Choose a category with shipping or set shipping_type: PICKUP.")
                 % ad_cfg.category

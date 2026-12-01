@@ -2489,9 +2489,15 @@ class TestShippingOptionsDialog:
             """Neither the shipping toggle nor the options button is rendered."""
             raise TimeoutError(f"No HTML element found with ID '{selector_value}'")
 
+        probed:list[tuple[By, str]] = []
+
+        async def probe_side_effect(selector_type:Any, selector_value:str, **_:Any) -> None:
+            """Record the probe; the shipping fieldset is absent."""
+            probed.append((selector_type, selector_value))
+
         with (
             patch.object(test_bot, "web_click", new_callable = AsyncMock, side_effect = click_side_effect),
-            patch.object(test_bot, "web_probe", new_callable = AsyncMock, return_value = None) as mock_probe,
+            patch.object(test_bot, "web_probe", new_callable = AsyncMock, side_effect = probe_side_effect),
             patch.object(test_bot, "web_sleep", new_callable = AsyncMock),
             patch("kleinanzeigen_bot.publishing_form.set_shipping_options", new_callable = AsyncMock) as options_mock,
             pytest.raises(AdFormValidationError, match = "Category '210/280' does not offer shipping"),
@@ -2503,7 +2509,7 @@ class TestShippingOptionsDialog:
                 test_bot.timeout("quick_dom"),
             )
 
-        assert any(call.args[:2] == (By.ID, "ad-shipping-enabled") for call in mock_probe.await_args_list)
+        assert (By.ID, "ad-shipping-enabled") in probed
         options_mock.assert_not_awaited()
 
     @pytest.mark.asyncio
