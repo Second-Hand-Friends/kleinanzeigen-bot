@@ -67,7 +67,7 @@ async def test_sms_verification_prompts_at_request_and_entry_stages(web:WebScrap
     await web.page.send(cdp.runtime.evaluate("document.body.innerHTML = " + repr(markup)))
     with (
         patch("kleinanzeigen_bot.login_flow.ainput", new_callable = AsyncMock) as prompt,
-        patch.object(web, "timeout", return_value = 0.2),
+        patch.object(web, "timeout", return_value = 2.0),  # generous for slow CI runners; matches return immediately
     ):
         await check_sms_verification(web)
     assert prompt.await_count == int(requires_verification)

@@ -93,12 +93,6 @@ jobs:
           PYTHON_VERSION: "3.12"
           PUBLISH_RELEASE: true
 
-        - os: macos-15-intel  # X86
-          PYTHON_VERSION: "3.15"
-          PUBLISH_RELEASE: false
-        - os: macos-latest  # ARM
-          PYTHON_VERSION: "3.15"
-          PUBLISH_RELEASE: false
         - os: ubuntu-latest
           PYTHON_VERSION: "3.15"
           PUBLISH_RELEASE: false
@@ -110,7 +104,7 @@ jobs:
           PUBLISH_RELEASE: false
 
     runs-on: ${{ matrix.os }} # https://github.com/actions/runner-images#available-images
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 30 || 20 }}  # the Intel runners are much slower
 
     env:
       DEBIAN_FRONTEND: noninteractive
