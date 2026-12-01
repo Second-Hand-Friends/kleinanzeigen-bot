@@ -44,7 +44,7 @@ from kleinanzeigen_bot.publishing_form import (
     set_special_attributes,
     upload_images,
 )
-from kleinanzeigen_bot.utils.exceptions import CategoryResolutionError, PageScriptError
+from kleinanzeigen_bot.utils.exceptions import AdFormValidationError, CategoryResolutionError, PageScriptError
 from kleinanzeigen_bot.utils.web_scraping_mixin import By, Element
 
 
@@ -2474,6 +2474,69 @@ class TestShippingOptionsDialog:
             )
 
         options_mock.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_category_without_shipping_fieldset_fails_without_retry(
+        self,
+        test_bot:KleinanzeigenBot,
+        base_ad_config:dict[str, Any],
+    ) -> None:
+        """Service categories (e.g. 210/280) have no shipping fieldset, so the options button never shows up.
+        That's a config error: raise AdFormValidationError so the publish loop doesn't burn its retries."""
+        ad_cfg = self._make_ad_with_options(base_ad_config | {"category": "210/280"}, ["DHL_2"])
+
+        async def click_side_effect(selector_type:Any, selector_value:str, **_:Any) -> None:
+            """Neither the shipping toggle nor the options button is rendered."""
+            raise TimeoutError(f"No HTML element found with ID '{selector_value}'")
+
+        with (
+            patch.object(test_bot, "web_click", new_callable = AsyncMock, side_effect = click_side_effect),
+            patch.object(test_bot, "web_probe", new_callable = AsyncMock, return_value = None) as mock_probe,
+            patch.object(test_bot, "web_sleep", new_callable = AsyncMock),
+            patch("kleinanzeigen_bot.publishing_form.set_shipping_options", new_callable = AsyncMock) as options_mock,
+            pytest.raises(AdFormValidationError, match = "Category '210/280' does not offer shipping"),
+        ):
+            await _set_configured_shipping_options(
+                test_bot,
+                ad_cfg,
+                AdUpdateStrategy.REPLACE,
+                test_bot.timeout("quick_dom"),
+            )
+
+        assert any(call.args[:2] == (By.ID, "ad-shipping-enabled") for call in mock_probe.await_args_list)
+        options_mock.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_missing_options_button_with_shipping_fieldset_stays_retryable(
+        self,
+        test_bot:KleinanzeigenBot,
+        base_ad_config:dict[str, Any],
+    ) -> None:
+        """If the shipping fieldset is there but the options button isn't (slow page), keep the TimeoutError so it's retried."""
+        ad_cfg = self._make_ad_with_options(base_ad_config, ["DHL_2"])
+
+        async def click_side_effect(selector_type:Any, selector_value:str, **_:Any) -> None:
+            """Toggle works, options button is missing."""
+            if selector_value == "ad-shipping-options":
+                raise TimeoutError("No HTML element found with ID 'ad-shipping-options'")
+
+        async def probe_side_effect(selector_type:Any, selector_value:str, **_:Any) -> Any:
+            """Shipping fieldset is rendered."""
+            return MagicMock() if (selector_type, selector_value) == (By.ID, "ad-shipping-enabled") else None
+
+        with (
+            patch.object(test_bot, "web_click", new_callable = AsyncMock, side_effect = click_side_effect),
+            patch.object(test_bot, "web_probe", new_callable = AsyncMock, side_effect = probe_side_effect),
+            patch.object(test_bot, "web_sleep", new_callable = AsyncMock),
+            patch("kleinanzeigen_bot.publishing_form.set_shipping_options", new_callable = AsyncMock),
+            pytest.raises(TimeoutError, match = "ad-shipping-options"),
+        ):
+            await _set_configured_shipping_options(
+                test_bot,
+                ad_cfg,
+                AdUpdateStrategy.REPLACE,
+                test_bot.timeout("quick_dom"),
+            )
 
     @pytest.mark.asyncio
     async def test_navigates_back_to_direct_size_selection(
