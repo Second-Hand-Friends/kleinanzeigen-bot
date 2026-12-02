@@ -2092,7 +2092,7 @@ files = [
 
 [[package]]
 name = "wcmatch"
-version = "12.0.4"
+version = "13.0"
 requires_python = ">=3.11"
 summary = "Wildcard/glob file name matcher."
 groups = ["default"]
@@ -2100,8 +2100,8 @@ dependencies = [
     "bracex>=3.2.3",
 ]
 files = [
-    {file = "wcmatch-12.0.4-py3-none-any.whl", hash = "sha256:3e61e404a90a8b6c8bca197fb9ad5f1accbb34ee206b63e0c588a2ab9aa05862"},
-    {file = "wcmatch-12.0.4.tar.gz", hash = "sha256:23fe77fbfa3fff9e46f0f4a3d1891065270596774bd6131bd2f973fb822242a1"},
+    {file = "wcmatch-13.0-py3-none-any.whl", hash = "sha256:361b2da2edc9bc70dc0ca2ac4b7c5b7d2739f922b6e340e711a53dfdd3f89822"},
+    {file = "wcmatch-13.0.tar.gz", hash = "sha256:ca57423a80aed39b7fb7f8b5def379df1eeab7b7a9c413e34f5a45c8a119e70c"},
 ]
 
 [[package]]
