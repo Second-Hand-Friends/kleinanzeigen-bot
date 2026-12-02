@@ -33,7 +33,7 @@ from .model.ad_model import (
 from .model.config_model import AdDefaults
 from .utils import loggers as _loggers
 from .utils import page_scripts
-from .utils.exceptions import CategoryResolutionError, PageScriptError
+from .utils.exceptions import AdFormValidationError, CategoryResolutionError, PageScriptError
 from .utils.i18n import pluralize
 from .utils.misc import ensure
 from .utils.web_scraping_mixin import By, Element, Is, WebScrapingMixin
@@ -1077,7 +1077,18 @@ async def _set_configured_shipping_options(
         await web.web_sleep(500, 800)
     except TimeoutError as ex:
         LOG.debug("Shipping enabled toggle not found before options dialog: %s", ex)
-    await web.web_click(By.ID, "ad-shipping-options")
+    try:
+        await web.web_click(By.ID, "ad-shipping-options")
+    except TimeoutError as ex:
+        # Some categories (e.g. services like 210/280) render no shipping fieldset at all.
+        # Retrying can't fix that, the ad's category or shipping_type has to change.
+        # Probe with the full default timeout so a slow-rendering page isn't mistaken for a category without shipping.
+        if await web.web_probe(By.ID, "ad-shipping-enabled", timeout = web.timeout("default")) is None:
+            raise AdFormValidationError(
+                _("Category '%s' does not offer shipping. Choose a category with shipping or set shipping_type: PICKUP.")
+                % ad_cfg.category
+            ) from ex
+        raise
 
     await _open_shipping_size_selection(web, short_timeout)
     await set_shipping_options(web, ad_cfg, mode)

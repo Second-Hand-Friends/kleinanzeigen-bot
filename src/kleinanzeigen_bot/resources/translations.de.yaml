@@ -424,6 +424,9 @@ kleinanzeigen_bot/publishing_form.py:
     "Shipping fieldset is rendered, but the pickup radio is missing; page may not be fully loaded.": "Das Versand-Fieldset wird gerendert, aber die Abholungs-Option fehlt; die Seite wurde möglicherweise nicht vollständig geladen."
     "Failed to set shipping attribute for type '%s'!": "Fehler beim setzen des Versandattributs für den Typ '%s'!"
 
+  _set_configured_shipping_options:
+    "Category '%s' does not offer shipping. Choose a category with shipping or set shipping_type: PICKUP.": "Die Kategorie '%s' bietet keinen Versand an. Wähle eine Kategorie mit Versand oder setze shipping_type: PICKUP."
+
   set_shipping:
     ? "Individual shipping (shipping_costs) is no longer supported. Remove shipping_costs and configure predefined 'shipping_options' instead."
     : "Individueller Versand (shipping_costs) wird nicht mehr unterstützt. Entferne shipping_costs und konfiguriere stattdessen vordefinierte 'shipping_options'."
