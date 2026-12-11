@@ -93,7 +93,16 @@ async def open_ad_for_edit(web:WebScrapingMixin, *, root_url:str, ad_id:int | No
 
 
 async def check_publishing_result(web:WebScrapingMixin) -> bool:
-    """Check for publishing success messages (checking-done or not-completed)."""
+    """Check for publishing success (redesigned confirmation page or legacy checking-done / not-completed)."""
+    # Check the cheap page-state signals first: web_check retries missing elements with backoff, and the
+    # redesigned pages no longer render #checking-done / #not-completed, which made every wait run into the timeout.
+    current_url = await web.web_execute("window.location.href")
+    if isinstance(current_url, str) and "p-anzeige-aufgeben-bestaetigung.html?adId=" in current_url:
+        return True
+    if await _publishing_submission._is_idless_publish_success_page(web):  # noqa: SLF001
+        return True
+    if await web.web_execute("window.pageType") == "EditAdSuccess":
+        return True
     return await web.web_check(By.ID, "checking-done", Is.DISPLAYED) or await web.web_check(By.ID, "not-completed", Is.DISPLAYED)
 
 
