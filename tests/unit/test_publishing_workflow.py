@@ -1698,12 +1698,13 @@ class TestCheckPublishingResult:
     """check_publishing_result must recognize the redesigned pages without waiting for legacy elements."""
 
     @staticmethod
-    def _web(*, url:str = "https://www.kleinanzeigen.de/m-meine-anzeigen.html", idless:bool = False, page_type:str | None = None) -> MagicMock:
+    def _web(*, url:str = "https://www.kleinanzeigen.de/m-meine-anzeigen.html", idless:bool = False, page_type:str | None = None,
+            referrer:str = "https://www.kleinanzeigen.de/p-anzeige-bearbeiten.html?adId=123") -> MagicMock:
         async def execute(script:str) -> Any:
             if script == "window.location.href":
                 return url
-            if script == "window.pageType":
-                return page_type
+            if "pageType" in script:
+                return {"pageType": page_type, "referrer": referrer}
             return idless
 
         web = MagicMock()
@@ -1726,8 +1727,17 @@ class TestCheckPublishingResult:
     @pytest.mark.asyncio
     async def test_update_success_page(self) -> None:
         web = self._web(page_type = "EditAdSuccess")
-        assert await check_publishing_result(web) is True
+        assert await check_publishing_result(web, root_url = "https://www.kleinanzeigen.de", update_ad_id = 123) is True
         web.web_check.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_update_success_page_of_other_ad_is_not_success(self) -> None:
+        web = self._web(page_type = "EditAdSuccess")
+        assert await check_publishing_result(web, root_url = "https://www.kleinanzeigen.de", update_ad_id = 999) is False
+
+    @pytest.mark.asyncio
+    async def test_update_success_page_without_ad_binding_is_not_success(self) -> None:
+        assert await check_publishing_result(self._web(page_type = "EditAdSuccess")) is False
 
     @pytest.mark.asyncio
     async def test_legacy_element_displayed(self) -> None:
