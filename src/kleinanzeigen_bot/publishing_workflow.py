@@ -14,6 +14,7 @@ captcha mechanics (:mod:`captcha_flow`), submit/confirm/ad-id recovery
 """
 
 import asyncio
+import functools
 import sys
 from collections.abc import Awaitable, Callable, Collection
 from gettext import gettext as _
@@ -757,7 +758,7 @@ async def update_ads(
             try:
                 publish_timeout = web.timeout("publishing_result")
                 await web.web_await(
-                    lambda ad_id = ad_cfg.id: check_publishing_result(web, root_url = root_url, update_ad_id = ad_id),
+                    functools.partial(check_publishing_result, web, root_url = root_url, update_ad_id = ad_cfg.id),
                     timeout = publish_timeout,
                 )
             except TimeoutError:
