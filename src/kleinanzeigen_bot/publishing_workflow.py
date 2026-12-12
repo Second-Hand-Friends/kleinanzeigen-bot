@@ -14,6 +14,7 @@ captcha mechanics (:mod:`captcha_flow`), submit/confirm/ad-id recovery
 """
 
 import asyncio
+import functools
 import sys
 from collections.abc import Awaitable, Callable, Collection
 from gettext import gettext as _
@@ -92,8 +93,18 @@ async def open_ad_for_edit(web:WebScrapingMixin, *, root_url:str, ad_id:int | No
         raise TimeoutError(_("Could not reach edit form for ad %s through the ad overview") % ad_id)
 
 
-async def check_publishing_result(web:WebScrapingMixin) -> bool:
-    """Check for publishing success messages (checking-done or not-completed)."""
+async def check_publishing_result(web:WebScrapingMixin, *, root_url:str | None = None, update_ad_id:int | None = None) -> bool:
+    """Check for publishing success (redesigned confirmation page or legacy checking-done / not-completed)."""
+    # Check the cheap page-state signals first: web_check retries missing elements with backoff, and the
+    # redesigned pages no longer render #checking-done / #not-completed, which made every wait run into the timeout.
+    current_url = await web.web_execute("window.location.href")
+    if isinstance(current_url, str) and "p-anzeige-aufgeben-bestaetigung.html?adId=" in current_url:
+        return True
+    if await _publishing_submission._is_idless_publish_success_page(web):  # noqa: SLF001
+        return True
+    # The native update success page counts only for the submitted ad (same binding as the update confirmation flow).
+    if root_url is not None and await _publishing_submission._is_update_success_page(web, root_url = root_url, ad_id = update_ad_id):  # noqa: SLF001
+        return True
     return await web.web_check(By.ID, "checking-done", Is.DISPLAYED) or await web.web_check(By.ID, "not-completed", Is.DISPLAYED)
 
 
@@ -747,7 +758,7 @@ async def update_ads(
             try:
                 publish_timeout = web.timeout("publishing_result")
                 await web.web_await(
-                    lambda: check_publishing_result(web),
+                    functools.partial(check_publishing_result, web, root_url = root_url, update_ad_id = ad_cfg.id),
                     timeout = publish_timeout,
                 )
             except TimeoutError:
