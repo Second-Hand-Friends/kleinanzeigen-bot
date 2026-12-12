@@ -26,7 +26,13 @@ from kleinanzeigen_bot.model.config_model import (
     DiagnosticsConfig,
 )
 from kleinanzeigen_bot.published_ads import PublishedAdsFetchIncompleteError
-from kleinanzeigen_bot.publishing_workflow import SUBMISSION_MAX_RETRIES, PostPublishPersistenceError, delete_old_ad_if_needed, open_ad_for_edit
+from kleinanzeigen_bot.publishing_workflow import (
+    SUBMISSION_MAX_RETRIES,
+    PostPublishPersistenceError,
+    check_publishing_result,
+    delete_old_ad_if_needed,
+    open_ad_for_edit,
+)
 from kleinanzeigen_bot.utils import dicts, page_scripts
 from kleinanzeigen_bot.utils.exceptions import (
     AdBatchError,
@@ -1686,3 +1692,59 @@ async def test_publish_ad_passes_configured_package_selection(
         captcha_config = test_bot.config.captcha, root_url = test_bot.root_url,
         known_published_ad_ids = None, package_selection = package_selection,
     )
+
+
+class TestCheckPublishingResult:
+    """check_publishing_result must recognize the redesigned pages without waiting for legacy elements."""
+
+    @staticmethod
+    def _web(*, url:str = "https://www.kleinanzeigen.de/m-meine-anzeigen.html", idless:bool = False, page_type:str | None = None,
+            referrer:str = "https://www.kleinanzeigen.de/p-anzeige-bearbeiten.html?adId=123") -> MagicMock:
+        async def execute(script:str) -> Any:
+            if script == "window.location.href":
+                return url
+            if "pageType" in script:
+                return {"pageType": page_type, "referrer": referrer}
+            return idless
+
+        web = MagicMock()
+        web.web_execute = AsyncMock(side_effect = execute)
+        web.web_check = AsyncMock(return_value = False)
+        return web
+
+    @pytest.mark.asyncio
+    async def test_confirmation_url_with_ad_id(self) -> None:
+        web = self._web(url = "https://www.kleinanzeigen.de/p-anzeige-aufgeben-bestaetigung.html?adId=123&edited=true")
+        assert await check_publishing_result(web) is True
+        web.web_check.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_idless_publish_success_page(self) -> None:
+        web = self._web(idless = True)
+        assert await check_publishing_result(web) is True
+        web.web_check.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_update_success_page(self) -> None:
+        web = self._web(page_type = "EditAdSuccess")
+        assert await check_publishing_result(web, root_url = "https://www.kleinanzeigen.de", update_ad_id = 123) is True
+        web.web_check.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_update_success_page_of_other_ad_is_not_success(self) -> None:
+        web = self._web(page_type = "EditAdSuccess")
+        assert await check_publishing_result(web, root_url = "https://www.kleinanzeigen.de", update_ad_id = 999) is False
+
+    @pytest.mark.asyncio
+    async def test_update_success_page_without_ad_binding_is_not_success(self) -> None:
+        assert await check_publishing_result(self._web(page_type = "EditAdSuccess")) is False
+
+    @pytest.mark.asyncio
+    async def test_legacy_element_displayed(self) -> None:
+        web = self._web()
+        web.web_check = AsyncMock(side_effect = [True])
+        assert await check_publishing_result(web) is True
+
+    @pytest.mark.asyncio
+    async def test_unrelated_page_is_not_success(self) -> None:
+        assert await check_publishing_result(self._web()) is False
