@@ -12,14 +12,14 @@ import pytest
 
 from kleinanzeigen_bot.model.config_model import Config, HumanizationConfig
 from kleinanzeigen_bot.utils.web_scraping_mixin import (
-    _VIEWPORT_JITTER_W,  # noqa: PLC2701 # type: ignore[attr-defined]
+    _VIEWPORT_JITTER_W,  # noqa: PLC2701
     MIN_VIEWPORT_WIDTH,
     By,
     Element,
     WebScrapingMixin,
-    _filter_viewport_sizes,  # noqa: PLC2701 # type: ignore[attr-defined]
-    _jitter_viewport,  # noqa: PLC2701 # type: ignore[attr-defined]
-    _parse_viewport_size,  # noqa: PLC2701 # type: ignore[attr-defined]
+    _filter_viewport_sizes,  # noqa: PLC2701
+    _jitter_viewport,  # noqa: PLC2701
+    _parse_viewport_size,  # noqa: PLC2701
 )
 
 

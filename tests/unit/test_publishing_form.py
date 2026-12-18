@@ -1968,15 +1968,14 @@ class TestPricingFields:
         Uses model_construct to bypass Phase 1 model validator and test the publishing
         guard independently.
         """
-        ad_cfg = Ad.model_construct(
-            **base_ad_config | {
-                "shipping_type": "SHIPPING",
-                "sell_directly": True,
-                "price_type": "FIXED",
-                "price": 100,
-                "shipping_options": [],
-            }
-        )
+        overrides:dict[str, Any] = {
+            "shipping_type": "SHIPPING",
+            "sell_directly": True,
+            "price_type": "FIXED",
+            "price": 100,
+            "shipping_options": [],
+        }
+        ad_cfg = Ad.model_construct(**base_ad_config | overrides)
 
         with (
             patch.object(test_bot, "web_probe", new_callable = AsyncMock) as mock_probe,
