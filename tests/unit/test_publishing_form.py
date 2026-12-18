@@ -1135,7 +1135,7 @@ class TestRedesignedCategoryDialog:
 
         buttons = [[button(label) for label in level] for level in levels]
 
-        async def find_all(_selector_type:By, selector_value:str, **_kwargs:Any) -> list[Element]:
+        async def find_all(_selector_type:By, selector_value:str, **_kwargs:Any) -> list[MagicMock]:
             if selector_value == "dialog[open] li > button":
                 return buttons[depth]
             if selector_value == 'dialog[open] li > button[aria-pressed="true"]':
