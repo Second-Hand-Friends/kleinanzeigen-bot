@@ -1112,6 +1112,36 @@ class TestRedesignedCategoryDialog:
 
     @pytest.mark.unit
     @pytest.mark.asyncio
+    async def test_category_dialog_selects_required_value_from_special_attributes(self, test_bot:KleinanzeigenBot) -> None:
+        """#1443: the dialog asks for one more level, which the ad only names as special attribute."""
+        test_bot.categories = {"Elektronik": "161", "Elektronik > Wearables": "161/405"}
+        depths:list[int] = []
+
+        async def click_level(_web:Any, _selector:str, _category:str, depth:int, candidates:list[str]) -> str:
+            depths.append(depth)
+            return candidates[0]
+
+        with (
+            patch(
+                "kleinanzeigen_bot.category_picker.with_required_picker_value",
+                new_callable = AsyncMock,
+                return_value = "161/405/smartwatches",
+            ) as append,
+            patch("kleinanzeigen_bot.category_picker.category_picker_labels", new_callable = AsyncMock, return_value = {2: "Smartwatches"}),
+            patch("kleinanzeigen_bot.publishing_form._click_category_dialog_level", side_effect = click_level),
+            patch.object(test_bot, "web_find_all", new_callable = AsyncMock, side_effect = TimeoutError("stop here")),
+            patch("kleinanzeigen_bot.category_picker.dependent_picker_options", new_callable = AsyncMock, return_value = []),
+            pytest.raises(CategoryResolutionError),
+        ):
+            await _set_category_in_dialog(
+                test_bot, category = "161/405", dialog_selector = "dialog[open]", special_attributes = {"typ_s": "smartwatches"},
+            )
+
+        append.assert_awaited_once_with(test_bot, "161/405", {"typ_s": "smartwatches"})
+        assert depths == [0, 1, 2]
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
     async def test_category_dialog_fails_closed_for_ambiguous_split_leaf(self, test_bot:KleinanzeigenBot) -> None:
         buttons = [MagicMock(), MagicMock()]
         buttons[0].click = AsyncMock()

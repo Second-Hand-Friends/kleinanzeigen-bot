@@ -223,11 +223,13 @@ async def _set_category_in_dialog(
     category:str,
     dialog_selector:str,
     product_title:str | None = None,
+    special_attributes:Mapping[str, str] | None = None,
 ) -> None:
     """Select a configured category path in Kleinanzeigen's redesigned dialog."""
     categories = getattr(web, "categories", {})
     if not isinstance(categories, Mapping):
         categories = {}
+    category = await category_picker.with_required_picker_value(web, category, special_attributes or {})
     label_options = _category_dialog_label_options(category, categories, product_title = product_title)
     # The site's own labels win; the bundled names are only the fallback when the site data is missing,
     # because they go stale whenever Kleinanzeigen renames a category.
@@ -320,6 +322,7 @@ async def set_category(
     category:str | None,
     ad_file:str,
     product_title:str | None = None,
+    special_attributes:Mapping[str, str] | None = None,
 ) -> None:
     """Set or verify the ad category on the publishing form.
 
@@ -367,6 +370,7 @@ async def set_category(
                 category = category,
                 dialog_selector = dialog_selector,
                 product_title = product_title,
+                special_attributes = special_attributes,
             )
             return
 
@@ -1688,7 +1692,9 @@ async def fill_ad_form(
     #############################
     # set category (before title to avoid form reset clearing title)
     #############################
-    await set_category(web, category = ad_cfg.category, ad_file = ad_file, product_title = ad_cfg.title)
+    await set_category(
+        web, category = ad_cfg.category, ad_file = ad_file, product_title = ad_cfg.title, special_attributes = ad_cfg.special_attributes,
+    )
     await web.web_sleep()  # wait for category-dependent fields to render before setting attributes
 
     #############################

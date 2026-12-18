@@ -11,7 +11,13 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from kleinanzeigen_bot.app import KleinanzeigenBot
-from kleinanzeigen_bot.category_picker import category_label_match_score, category_picker_labels, dependent_picker_options, resolve_category_text
+from kleinanzeigen_bot.category_picker import (
+    category_label_match_score,
+    category_picker_labels,
+    dependent_picker_options,
+    resolve_category_text,
+    with_required_picker_value,
+)
 from kleinanzeigen_bot.utils.exceptions import CategoryResolutionError
 
 _TREE = [
@@ -157,6 +163,41 @@ async def test_dependent_picker_options_list_the_attribute_values_of_a_category(
     """A category such as Wearables asks for an attribute value right below it."""
     with patch.object(test_bot, "web_execute", _site()):
         assert await dependent_picker_options(test_bot, "161/227") == [("xbox", "Xbox"), ("playstation", "PlayStation")]
+
+
+_TYP = _attributes("smartphone_zubehoer.typ", {"huelle_case": "Hülle & Case", "sonstige": "Sonstiges Zubehör"})
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("picker", "attributes", "expected"), [
+    pytest.param(_TYP, {"brand_s": "sonstige", "typ_s": "huelle_case"}, "161/409/huelle_case", id = "matched-by-attribute-name"),
+    pytest.param(_TYP, {"smartphone_zubehoer.typ_s": "Huelle_Case"}, "161/409/huelle_case", id = "qualified-key-any-case"),
+    pytest.param(_TYP, {"brand_s": "sonstige"}, "161/409", id = "value-of-another-attribute"),
+    pytest.param(_TYP, {"typ_s": "toaster"}, "161/409", id = "value-not-offered"),
+    pytest.param(_attributes("x.typ", {"huelle_case": "H"}, required = False), {"typ_s": "huelle_case"}, "161/409", id = "optional-attribute"),
+])
+async def test_with_required_picker_value_appends_the_attribute_the_picker_demands(
+    test_bot:KleinanzeigenBot, picker:Any, attributes:dict[str, str], expected:str,
+) -> None:
+    """#1443: downloaded ads carry the value only as special attribute, not as category segment."""
+    with patch.object(test_bot, "web_execute", _site(picker = picker)):
+        assert await with_required_picker_value(test_bot, "161/409", attributes) == expected
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("category", "attributes"), [
+    pytest.param("161/409/sonstige", {"typ_s": "huelle_case"}, id = "path-already-has-value"),
+    pytest.param("161/409", {}, id = "no-attributes"),
+    pytest.param("161", {"typ_s": "huelle_case"}, id = "root-only"),
+])
+async def test_with_required_picker_value_skips_the_site_when_nothing_can_be_appended(
+    test_bot:KleinanzeigenBot, category:str, attributes:dict[str, str],
+) -> None:
+    with patch.object(test_bot, "web_execute", new_callable = AsyncMock) as execute:
+        assert await with_required_picker_value(test_bot, category, attributes) == category
+    execute.assert_not_awaited()
 
 
 @pytest.mark.unit

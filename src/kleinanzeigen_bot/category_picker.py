@@ -183,6 +183,26 @@ async def dependent_picker_options(web:WebScrapingMixin, category:str) -> list[t
     return [option for dependent in await _dependent_attributes(web, path, attribute) for option in _options(dependent)]
 
 
+async def with_required_picker_value(web:WebScrapingMixin, category:str, special_attributes:Mapping[str, str]) -> str:
+    """Append the value the picker demands below a subcategory (e.g. ``typ_s`` for wearables) to ``category``.
+
+    Ads, downloaded ones included, name that value only as special attribute. It is taken from the attribute
+    of the same name; the path stays unchanged if the ad has none that the picker offers.
+    """
+    path = _path(category)
+    if len(path) != _ATTRIBUTE_DEPTH or not path[1].isdigit() or not special_attributes:
+        return category
+    # "typ_s" and "smartphone_zubehoer.typ_s" both name the picker attribute "smartphone_zubehoer.typ"
+    configured = {re.sub(r"_[a-z]+$", "", key).rsplit(".", 1)[-1]: str(value).casefold() for key, value in special_attributes.items()}
+    for attribute in await fetch_picker_attributes(web, "getPickerAttributes", {"categoryId": int(path[1])}):
+        wanted = configured.get(str(attribute["attributeId"]).rsplit(".", 1)[-1])
+        if attribute["required"]:
+            for value, _label in _options(attribute):
+                if value.casefold() == wanted:
+                    return f"{category}/{value}"
+    return category
+
+
 def _pick_by_name(text:str, name:str, options:list[tuple[str, str]]) -> str:
     """Return the value of the one option whose label equals ``name``; raise with the offered labels otherwise."""
     matches = [value for value, label in options if category_label_match_score(label, name) == _EXACT_MATCH]
