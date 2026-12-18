@@ -1112,6 +1112,67 @@ class TestRedesignedCategoryDialog:
 
     @pytest.mark.unit
     @pytest.mark.asyncio
+    async def test_category_dialog_selects_required_value_from_special_attributes(self, test_bot:KleinanzeigenBot) -> None:
+        """#1443: the dialog asks for one more level, which the ad only names as special attribute."""
+        levels = [["Elektronik"], ["Wearables"], ["Fitness Tracker", "Smartwatches"]]
+        clicked:list[str] = []
+        selected:list[MagicMock] = []
+        depth = 0
+
+        def button(label:str) -> MagicMock:
+            element = MagicMock()
+            element.visible_text = label
+
+            async def click() -> None:
+                nonlocal depth
+                clicked.append(label)
+                if label in levels[-1]:
+                    selected.append(element)
+                depth = min(depth + 1, len(levels) - 1)
+
+            element.click = click
+            return element
+
+        buttons = [[button(label) for label in level] for level in levels]
+
+        async def find_all(_selector_type:By, selector_value:str, **_kwargs:Any) -> list[MagicMock]:
+            if selector_value == "dialog[open] li > button":
+                return buttons[depth]
+            if selector_value == 'dialog[open] li > button[aria-pressed="true"]':
+                return selected
+            return [button("Übernehmen")]
+
+        async def execute(script:str) -> Any:
+            if script.rfind('"getTree"') > script.rfind('"getPickerAttributes"'):
+                return {"statusCode": 200, "data": [{"id": 161, "name": "Elektronik", "children": [{"id": 405, "name": "Wearables"}]}]}
+            return {"statusCode": 200, "data": [{
+                "attributeId": "wearables.typ",
+                "required": True,
+                "localizedOptions": [
+                    {"value": "fitness_tracker", "localizedValue": "Fitness Tracker"},
+                    {"value": "smartwatches", "localizedValue": "Smartwatches"},
+                ],
+            }]}
+
+        async def visible_text(element:Element) -> str:
+            return str(element.visible_text)
+
+        with (
+            patch.object(test_bot, "web_execute", new_callable = AsyncMock, side_effect = execute),
+            patch.object(test_bot, "web_find_all", new_callable = AsyncMock, side_effect = find_all),
+            patch.object(test_bot, "extract_visible_text", new_callable = AsyncMock, side_effect = visible_text),
+            patch.object(test_bot, "web_apply", new_callable = AsyncMock, return_value = ""),
+            patch.object(test_bot, "web_probe", new_callable = AsyncMock, return_value = None),
+            patch.object(test_bot, "web_sleep", new_callable = AsyncMock),
+        ):
+            await _set_category_in_dialog(
+                test_bot, category = "161/405", dialog_selector = "dialog[open]", special_attributes = {"typ_s": "smartwatches"},
+            )
+
+        assert clicked == ["Elektronik", "Wearables", "Smartwatches", "Übernehmen"]
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
     async def test_category_dialog_fails_closed_for_ambiguous_split_leaf(self, test_bot:KleinanzeigenBot) -> None:
         buttons = [MagicMock(), MagicMock()]
         buttons[0].click = AsyncMock()
