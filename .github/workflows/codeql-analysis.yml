@@ -76,6 +76,7 @@ jobs:
         python-version: "${{ env.PYTHON_VERSION }}"
         allow-python-prereleases: true
         cache: true
+        cache-restore-exact-match: true  # a cache for another pdm.lock can hold a stale package index
 
 
     - name: "Install: Python dependencies"
