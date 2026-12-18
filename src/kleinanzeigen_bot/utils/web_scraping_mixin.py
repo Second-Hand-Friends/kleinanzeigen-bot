@@ -1605,13 +1605,13 @@ class WebScrapingMixin:  # noqa: PLR0904
                 ))
             case By.TEXT:
                 ensure(not parent, f"Specifying a parent element currently not supported with selector type: {selector_type}")
-                return await self.web_await(
+                return cast(list[Element], await self.web_await(
                     lambda: self.page.find_elements_by_text(selector_value),
                     timeout = timeout,
                     deadline = deadline,
                     timeout_error_message = f"No HTML elements found containing text '{selector_value}'{timeout_suffix}",
                     apply_multiplier = False,
-                )
+                ))
             case By.XPATH:
                 ensure(not parent, f"Specifying a parent element currently not supported with selector type: {selector_type}")
                 return await self.web_await(
