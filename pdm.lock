@@ -170,13 +170,13 @@ files = [
 
 [[package]]
 name = "bracex"
-version = "3.3"
+version = "3.4"
 requires_python = ">=3.11.5"
 summary = "Bash style brace expander."
 groups = ["default"]
 files = [
-    {file = "bracex-3.3-py3-none-any.whl", hash = "sha256:a8d16ccfe690758fda1d82da2301e7f368a9925a76fe83986d218eacb13af0e9"},
-    {file = "bracex-3.3.tar.gz", hash = "sha256:dbe5c3755b873c847a34ab1dd895069ec9b9556d918846a690b78d102afa9ed9"},
+    {file = "bracex-3.4-py3-none-any.whl", hash = "sha256:75f1957b8ce1f673f3d39adcf2706436a8e8a380b631fdf3f4485fe25623f86f"},
+    {file = "bracex-3.4.tar.gz", hash = "sha256:97b698bd66691da354db9b8886070376ca7d42b104de2b520c67d251eeffbff8"},
 ]
 
 [[package]]
@@ -2011,7 +2011,7 @@ files = [
 
 [[package]]
 name = "typer"
-version = "0.29.4"
+version = "0.29.5"
 requires_python = ">=3.11"
 summary = "Typer, build great CLIs. Easy to code. Based on Python type hints."
 groups = ["default", "dev"]
@@ -2023,8 +2023,8 @@ dependencies = [
     "shellingham>=1.3.0",
 ]
 files = [
-    {file = "typer-0.29.4-py3-none-any.whl", hash = "sha256:263ada9e3ccb6a12d5d40daaf0d1e7410d8fc34d1db6866fe75b3aecccb5e2de"},
-    {file = "typer-0.29.4.tar.gz", hash = "sha256:e28fb5e6b0c64359149bd670a79d3b3bd201136613ea94c85ef84c6c86e17ce6"},
+    {file = "typer-0.29.5-py3-none-any.whl", hash = "sha256:4faa8363dddaf3637e17aa3c172ae6d8e036da07cf8956d405e9acaff78d737b"},
+    {file = "typer-0.29.5.tar.gz", hash = "sha256:10a9806f2b03a5579ab2ebce39c5daba9c268b61b1a3e485db040ea0e1342e68"},
 ]
 
 [[package]]
@@ -2093,16 +2093,16 @@ files = [
 
 [[package]]
 name = "wcmatch"
-version = "13.0.1"
+version = "13.0.2"
 requires_python = ">=3.11"
 summary = "Wildcard/glob file name matcher."
 groups = ["default"]
 dependencies = [
-    "bracex>=3.3",
+    "bracex>=3.4",
 ]
 files = [
-    {file = "wcmatch-13.0.1-py3-none-any.whl", hash = "sha256:6a4c49845c29b83113e618da5e4d88e094971b2acc737d96d435512bcbbd8a2f"},
-    {file = "wcmatch-13.0.1.tar.gz", hash = "sha256:66f772f5cc9d493c0444bd347cfae85dc4254742a45823d65e29f9c1ee201cf7"},
+    {file = "wcmatch-13.0.2-py3-none-any.whl", hash = "sha256:e1ec0c2dd63ac766fdc8cedcc20786cb76593bdb7f6051665e756a07ef6d5cf9"},
+    {file = "wcmatch-13.0.2.tar.gz", hash = "sha256:d11f6f1990fdd1e789228af4149ad7967ba9cd8a1c94a2aba9fa7d68afdb12c2"},
 ]
 
 [[package]]
