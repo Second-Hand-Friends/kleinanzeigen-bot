@@ -276,7 +276,7 @@
         },
         "use_private_window": {
           "default": true,
-          "description": "open browser in private/incognito mode (recommended to avoid cookie conflicts)",
+          "description": "open browser in private/incognito mode. No cookies are kept between runs, so the bot logs in again on every run; repeated logins can trigger a temporary IP block. Set to false to reuse the login session",
           "title": "Use Private Window",
           "type": "boolean"
         },

@@ -749,6 +749,8 @@ By default a new browser process will be launched. To reuse a manually launched 
 
 > NOTE: If an existing browser is used all other settings configured under `browser` in your config.yaml file will be ignored
 > because they are only used to programmatically configure/launch a dedicated browser instance.
+> This includes `use_private_window`: whether the login session is kept between runs depends on how you launched the browser
+> and on its profile. Launch it without `--incognito` and with a permanent `--user-data-dir` to stay logged in.
 >
 > **Security Note:** This change was implemented by Google to protect users from cookie theft attacks. The custom user data directory uses a different encryption key than the default profile, making it more secure for debugging purposes.
 
