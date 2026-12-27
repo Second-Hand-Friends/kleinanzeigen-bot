@@ -10,10 +10,11 @@ rejects ``DOM.enable`` when sent to the browser target without a
 Wraps ``Connection.send`` to re-attach and retry once on that code,
 switching ``_attach=True`` commands to include ``sessionId``.
 
-**XPath cancellation** — nodriver 0.50.8+ guards ``DOM.enable`` in
-``Tab.xpath()`` with a bare ``except``, which also swallows the
-``CancelledError`` of our timeouts, so a search can hang forever once the
-browser stops answering. Narrows it to ``ProtocolException``.
+**XPath cancellation** — ``Tab.xpath()`` in nodriver 0.50.8+ swallows the
+``CancelledError`` of our timeouts in a bare ``except`` around ``DOM.enable``
+and awaits ``DOM.disable`` in ``finally``, so a search can hang forever once
+the browser stops answering. Removes both calls: they are sent to the browser
+target, which rejects them, and the search works without them.
 
 The former ``cdp/network.py`` encoding fix is obsolete since nodriver 0.50.6.
 
@@ -156,21 +157,20 @@ def _fix_connection_send(path:Path) -> str:
 
 # ── tab.py xpath cancellation ──────────────────────────────────────────────
 
-_OLD_XPATH_GUARD = """\
-                await self.send(cdp.dom.enable(), True)
-            except:
-"""
-_NEW_XPATH_GUARD = _OLD_XPATH_GUARD.replace("except:", "except ProtocolException:")
+_XPATH_DOM_CALLS = ("await self.send(cdp.dom.enable(), True)", "await self.send(cdp.dom.disable(), True)")
+_XPATH_REPLACEMENT = "pass  # KLEINANZEIGEN_BOT_NODRIVER_XPATH_PATCH"
 
 
 def _fix_tab_xpath(path:Path) -> str:
     text = path.read_text("utf-8")
-    if _NEW_XPATH_GUARD in text:
+    if text.count(_XPATH_REPLACEMENT) == len(_XPATH_DOM_CALLS):
         return "already-ok"
-    if _OLD_XPATH_GUARD not in text:
-        print("fix_nodriver: xpath dom.enable guard not found", file = sys.stderr)
-        sys.exit(1)
-    path.write_text(text.replace(_OLD_XPATH_GUARD, _NEW_XPATH_GUARD), "utf-8")
+    for call in _XPATH_DOM_CALLS:
+        if text.count(call) != 1:
+            print(f"fix_nodriver: expected exactly one xpath call: {call}", file = sys.stderr)
+            sys.exit(1)
+        text = text.replace(call, _XPATH_REPLACEMENT)
+    path.write_text(text, "utf-8")
     return "fixed"
 
 

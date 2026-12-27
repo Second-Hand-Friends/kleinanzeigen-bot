@@ -197,20 +197,34 @@ class TestFixConnectionSend:
 # ── tab.py xpath cancellation ────────────────────────────────────────────────
 
 _ORIG_XPATH = """\
+        try:
             try:
                 await self.send(cdp.dom.enable(), True)
             except:
                 logger.debug("not critical", exc_info=True)
+            items = await self.find_all(xpath, timeout=0)
+        finally:
+            try:
+                await self.send(cdp.dom.disable(), True)
+            except ProtocolException:
+                pass
 """
 
 
-def test_fix_tab_xpath_narrows_the_bare_except_once(tmp_path:Path) -> None:
+@pytest.mark.parametrize("source", [
+    _ORIG_XPATH,
+    _ORIG_XPATH.replace("except:", "except ProtocolException:"),  # left behind by the first version of this patch
+])
+def test_fix_tab_xpath_removes_both_dom_calls_once(tmp_path:Path, source:str) -> None:
     path = tmp_path / "tab.py"
-    path.write_text(_ORIG_XPATH, encoding = "utf-8")
+    path.write_text(source, encoding = "utf-8")
 
     assert fix_nodriver._fix_tab_xpath(path) == "fixed"
-    assert path.read_text("utf-8") == _ORIG_XPATH.replace("except:", "except ProtocolException:")
+    patched = path.read_text("utf-8")
+    assert "cdp.dom" not in patched
+    assert "items = await self.find_all(xpath, timeout=0)" in patched
     assert fix_nodriver._fix_tab_xpath(path) == "already-ok"
+    assert path.read_text("utf-8") == patched
 
 
 def test_fix_tab_xpath_fails_on_unknown_source(tmp_path:Path) -> None:
@@ -222,18 +236,14 @@ def test_fix_tab_xpath_fails_on_unknown_source(tmp_path:Path) -> None:
 
 
 async def test_installed_xpath_honours_timeouts_when_the_browser_hangs() -> None:
-    """A bare ``except`` in ``Tab.xpath()`` swallows the cancellation and the search never returns."""
+    """``Tab.xpath()`` must neither swallow the cancellation nor wait for another answer afterwards."""
 
     async def hang(*_args:Any, **_kwargs:Any) -> None:
         await asyncio.Event().wait()
 
-    async def send(command:Any, _attach:bool = False) -> None:
-        if next(command)["method"] == "DOM.enable":
-            await hang()
-
     async def search() -> None:
         async with asyncio.timeout(0.05):
-            await Tab.xpath(cast(Tab, SimpleNamespace(send = send, find_all = hang)), "//a", timeout = 0)
+            await Tab.xpath(cast(Tab, SimpleNamespace(send = hang, find_all = hang)), "//a", timeout = 0)
 
     task = asyncio.create_task(search())
     done, _ = await asyncio.wait({task}, timeout = 2)
