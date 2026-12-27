@@ -9,6 +9,8 @@ on:  # https://docs.github.com/en/actions/reference/workflows-and-actions/events
   schedule:
     # https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule
     - cron: '0 15 1 * *'
+  # The build job skips push runs of feature branches here; only forks build them.
+  # arbitre ignore=duplicate-triggers
   push:
     branches: ['**']  # build all branches
     tags-ignore: ['**'] # don't build tags
@@ -711,7 +713,7 @@ jobs:
   dependabot-pr-auto-merge:
   ###########################################################
     needs: build
-    if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+    if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -731,7 +733,7 @@ jobs:
   pdm-pr-auto-merge:
   ###########################################################
     needs: build
-    if: github.event_name == 'pull_request' && github.actor == 'kleinanzeigen-bot-tu[bot]' && github.head_ref == 'dependencies/pdm'
+    if: github.event_name == 'pull_request' && github.actor == 'kleinanzeigen-bot-tu[bot]' && github.event.pull_request.user.login == 'kleinanzeigen-bot-tu[bot]' && github.head_ref == 'dependencies/pdm'
     runs-on: ubuntu-latest
     timeout-minutes: 5
 

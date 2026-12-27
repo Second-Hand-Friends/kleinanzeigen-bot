@@ -7,6 +7,8 @@ updates:
     interval: weekly
     day: monday
     time: "14:00"
+  cooldown:
+    default-days: 7
   commit-message:
     prefix: ci
     prefix-development: ci

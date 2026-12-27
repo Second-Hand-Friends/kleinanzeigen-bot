@@ -1,7 +1,11 @@
 # https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions
 name: "Validate PR Title"
 
+# No concurrency group: a cancelled check would block scripts/merge_kasmvnc.py when a PR is pushed and edited at once.
+# arbitre ignore=concurrency-limits
 on:
+  # Needed to label fork PRs; PR code is never checked out.
+  # arbitre ignore=dangerous-triggers
   pull_request_target:
     types:
       - opened
@@ -15,6 +19,7 @@ jobs:
       contents: read
       pull-requests: write
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: "Validate semantic PR title"
         uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.0.0
