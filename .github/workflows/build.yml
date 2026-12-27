@@ -25,7 +25,7 @@ on:  # https://docs.github.com/en/actions/reference/workflows-and-actions/events
     - '.github/workflows/publish-release.yml'
     - '.github/workflows/stale.yml'
     - '.github/workflows/update-python-deps.yml'
-    - '.github/workflows/validate-pr.yml'
+    - '.github/workflows/validate-pr-title.yml'
     - 'codecov.yml'
   pull_request:
     paths-ignore:
@@ -39,7 +39,7 @@ on:  # https://docs.github.com/en/actions/reference/workflows-and-actions/events
     - '.github/workflows/publish-release.yml'
     - '.github/workflows/stale.yml'
     - '.github/workflows/update-python-deps.yml'
-    - '.github/workflows/validate-pr.yml'
+    - '.github/workflows/validate-pr-title.yml'
     - 'codecov.yml'
   workflow_dispatch:
     # https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch
@@ -127,7 +127,7 @@ jobs:
 
 
     - name: Git Checkout
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.0.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # https://github.com/actions/checkout
 
 
@@ -161,7 +161,6 @@ jobs:
       uses: pdm-project/setup-pdm@544d7237314ee09c256785bd360f6b30add38b37 # v4.6
       with:
         python-version: "${{ matrix.PYTHON_VERSION }}"
-        allow-python-prereleases: ${{ matrix.PYTHON_VERSION == '3.15' }}
         cache: ${{ !startsWith(matrix.os, 'macos') }}  # https://github.com/pdm-project/setup-pdm/issues/55
         cache-restore-exact-match: true  # a cache for another pdm.lock can hold a stale package index
 
@@ -209,14 +208,12 @@ jobs:
 
     - name: Check with pip-audit
       # until https://github.com/astral-sh/ruff/issues/8277
-      # pip-api imports sre_constants, which was removed in Python 3.15.
-      if: matrix.PYTHON_VERSION != '3.15'
       run:
         pdm run pip-audit --progress-spinner off --skip-editable --verbose
 
 
     - name: Check with ruff
-      run: pdm run ruff check
+      run: pdm run lint:ruff
 
 
     - name: Check with mypy
@@ -456,7 +453,7 @@ jobs:
 
     steps:
     - name: Git Checkout # required to avoid https://docs.codecov.com/docs/error-reference#unusable-reports
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.0.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # https://github.com/actions/checkout
 
 
@@ -472,7 +469,7 @@ jobs:
 
 
     - name: Publish unit-test coverage
-      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v5.0.0
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       # https://github.com/codecov/codecov-action
       with:
         slug: ${{ github.repository }}
@@ -485,7 +482,7 @@ jobs:
 
 
     - name: Publish integration-test coverage
-      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v5.0.0
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       # https://github.com/codecov/codecov-action
       with:
         slug: ${{ github.repository }}
@@ -498,7 +495,7 @@ jobs:
 
 
     - name: Publish smoke-test coverage
-      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v5.0.0
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       # https://github.com/codecov/codecov-action
       with:
         slug: ${{ github.repository }}
@@ -552,7 +549,7 @@ jobs:
 
     - name: Git Checkout
       # only required by "gh release create" to prevent "fatal: Not a git repository"
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.0.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # https://github.com/actions/checkout
       with:
         fetch-depth: 0
@@ -702,7 +699,7 @@ jobs:
 
 
     - name: "Delete intermediate build artifacts"
-      uses: geekyeggo/delete-artifact@176a747ab7e287e3ff4787bf8a148716375ca118 # v5.0.0
+      uses: geekyeggo/delete-artifact@176a747ab7e287e3ff4787bf8a148716375ca118 # v6.0.0
       # https://github.com/GeekyEggo/delete-artifact/
       with:
         name: "*"
@@ -737,13 +734,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
-    permissions:
-      contents: write
-      pull-requests: write
+    permissions: {}
 
     steps:
-    - name: Merge Dependabot PR
+    # Pushes made with GITHUB_TOKEN start no workflows: main would not be built after the merge.
+    - name: Generate GitHub Access Token
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      id: generate_token
+      with:
+        client-id: ${{ vars.DEPS_UPDATER_CLIENT_ID }}
+        private-key: ${{ secrets.DEPS_UPDATER_PRIVATE_KEY }}
+        permission-contents: write
+        permission-pull-requests: write
+
+
+    - name: Merge Python dependencies PR
       env:
-        GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
+        GITHUB_TOKEN: ${{ steps.generate_token.outputs.token }}
         PR_URL: ${{github.event.pull_request.html_url}}
       run: gh pr merge --auto --squash "$PR_URL"

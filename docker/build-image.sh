@@ -45,7 +45,7 @@ image_name=$image_repo:latest
 # build the image
 #################################################
 echo "Building docker image [$image_name] from [$project_root]..."
-docker image pull python:3-slim || true # ensure we have the latest version of the base image
+docker image pull python:3.12-slim || true # ensure we have the latest version of the base image
 
 if [[ $OSTYPE == "cygwin" || $OSTYPE == "msys" ]]; then
    project_root=$(cygpath -w "$project_root")

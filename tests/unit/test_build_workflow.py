@@ -64,3 +64,11 @@ def test_release_artifact_collection_matches_the_publishing_matrix(tmp_path:Path
         "kleinanzeigen-bot-windows-amd64.exe": "windows-latest",
         "kleinanzeigen-bot-windows-amd64-uncompressed.exe": "windows-latest",
     }
+
+
+def test_dependency_auto_merge_triggers_the_main_build() -> None:
+    """Pushes made with GITHUB_TOKEN start no workflows, so the merge must use the GitHub App token."""
+    steps = _WORKFLOW["jobs"]["pdm-pr-auto-merge"]["steps"]
+    token_step = next(step for step in steps if step.get("uses", "").startswith("actions/create-github-app-token@"))
+    merge_step = next(step for step in steps if "gh pr merge" in step.get("run", ""))
+    assert merge_step["env"]["GITHUB_TOKEN"] == f"${{{{ steps.{token_step['id']}.outputs.token }}}}"

@@ -134,8 +134,6 @@ RUN <<EOF
 
 EOF
 
-ENV PATH="/opt/upx:${PATH}"
-
 COPY . /opt/app/
 
 RUN <<EOF

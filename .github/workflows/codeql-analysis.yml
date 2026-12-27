@@ -72,7 +72,7 @@ jobs:
 
 
     - name: Git Checkout
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.0.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # https://github.com/actions/checkout
 
 
@@ -80,7 +80,6 @@ jobs:
       uses: pdm-project/setup-pdm@544d7237314ee09c256785bd360f6b30add38b37 # v4.6
       with:
         python-version: "${{ env.PYTHON_VERSION }}"
-        allow-python-prereleases: true
         cache: true
         cache-restore-exact-match: true  # a cache for another pdm.lock can hold a stale package index
 
@@ -102,7 +101,7 @@ jobs:
       uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
       # https://github.com/github/codeql-action/blob/main/init/action.yml
       with:
-        languages: actions,python
+        languages: actions,javascript-typescript,python
         # https://github.com/github/codeql-action#build-modes
         build-mode: none
         # https://docs.github.com/en/code-security/code-scanning/creating-an-advanced-setup-for-code-scanning/customizing-your-advanced-setup-for-code-scanning#using-queries-in-ql-packs
