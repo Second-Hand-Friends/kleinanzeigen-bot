@@ -40,7 +40,6 @@ requires-python = ">=3.12,<3.16"
 dependencies = [
   "certifi",
   "colorama",
-  "jaraco.text", # required by pkg_resources during runtime
   "nodriver==0.50.6",
   "platformdirs>=2.1.0",
   "pydantic>=2.11.0",
@@ -208,7 +207,6 @@ select = [
   "PYI",   # flake8-pyi
   "Q",     # flake8-quotes
   "RET",   # flake8-return
-  "PLW0717",  # Try clause contains too many statements
   "RSE",   # flake8-raise
   "S",     # flake8-bandit
   "SIM",   # flake8-simplify
