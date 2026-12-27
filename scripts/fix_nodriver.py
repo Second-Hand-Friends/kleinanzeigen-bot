@@ -10,9 +10,14 @@ rejects ``DOM.enable`` when sent to the browser target without a
 Wraps ``Connection.send`` to re-attach and retry once on that code,
 switching ``_attach=True`` commands to include ``sessionId``.
 
+**XPath cancellation** — nodriver 0.50.8+ guards ``DOM.enable`` in
+``Tab.xpath()`` with a bare ``except``, which also swallows the
+``CancelledError`` of our timeouts, so a search can hang forever once the
+browser stops answering. Narrows it to ``ProtocolException``.
+
 The former ``cdp/network.py`` encoding fix is obsolete since nodriver 0.50.6.
 
-Designed as a PDM ``post_install`` hook. The patch is idempotent.
+Designed as a PDM ``post_install`` hook. The patches are idempotent.
 """
 
 from __future__ import annotations
@@ -149,11 +154,32 @@ def _fix_connection_send(path:Path) -> str:
     return "fixed"
 
 
+# ── tab.py xpath cancellation ──────────────────────────────────────────────
+
+_OLD_XPATH_GUARD = """\
+                await self.send(cdp.dom.enable(), True)
+            except:
+"""
+_NEW_XPATH_GUARD = _OLD_XPATH_GUARD.replace("except:", "except ProtocolException:")
+
+
+def _fix_tab_xpath(path:Path) -> str:
+    text = path.read_text("utf-8")
+    if _NEW_XPATH_GUARD in text:
+        return "already-ok"
+    if _OLD_XPATH_GUARD not in text:
+        print("fix_nodriver: xpath dom.enable guard not found", file = sys.stderr)
+        sys.exit(1)
+    path.write_text(text.replace(_OLD_XPATH_GUARD, _NEW_XPATH_GUARD), "utf-8")
+    return "fixed"
+
+
 # ── main ───────────────────────────────────────────────────────────────────
 
 def main() -> int:
     for rel, fix in [
         ("nodriver/core/connection.py", _fix_connection_send),
+        ("nodriver/core/tab.py", _fix_tab_xpath),
     ]:
         path = _locate_file(rel)
         if path is None:

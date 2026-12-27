@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: © Jens Bergmann and contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-ArtifactOfProjectHomePage: https://github.com/Second-Hand-Friends/kleinanzeigen-bot/
-"""Unit tests for scripts/fix_nodriver.py _fix_connection_send.
+"""Unit tests for scripts/fix_nodriver.py.
 
 Exercised on temporary files to avoid touching the installed nodriver.
 
@@ -12,11 +12,15 @@ that occurs when importing via ``from scripts import fix_nodriver``.
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
+from nodriver.core.tab import Tab
 
 _SCRIPT_PATH = Path(__file__).resolve().parent.parent.parent / "scripts" / "fix_nodriver.py"
 _spec = importlib.util.spec_from_file_location("fix_nodriver", _SCRIPT_PATH)
@@ -188,3 +192,51 @@ class TestFixConnectionSend:
         assert marker_prefix not in preceding, (
             "Unrelated retry loop should NOT have the marker comment before it"
         )
+
+
+# ── tab.py xpath cancellation ────────────────────────────────────────────────
+
+_ORIG_XPATH = """\
+            try:
+                await self.send(cdp.dom.enable(), True)
+            except:
+                logger.debug("not critical", exc_info=True)
+"""
+
+
+def test_fix_tab_xpath_narrows_the_bare_except_once(tmp_path:Path) -> None:
+    path = tmp_path / "tab.py"
+    path.write_text(_ORIG_XPATH, encoding = "utf-8")
+
+    assert fix_nodriver._fix_tab_xpath(path) == "fixed"
+    assert path.read_text("utf-8") == _ORIG_XPATH.replace("except:", "except ProtocolException:")
+    assert fix_nodriver._fix_tab_xpath(path) == "already-ok"
+
+
+def test_fix_tab_xpath_fails_on_unknown_source(tmp_path:Path) -> None:
+    path = tmp_path / "tab.py"
+    path.write_text("pass\n", encoding = "utf-8")
+
+    with pytest.raises(SystemExit):
+        fix_nodriver._fix_tab_xpath(path)
+
+
+async def test_installed_xpath_honours_timeouts_when_the_browser_hangs() -> None:
+    """A bare ``except`` in ``Tab.xpath()`` swallows the cancellation and the search never returns."""
+
+    async def hang(*_args:Any, **_kwargs:Any) -> None:
+        await asyncio.Event().wait()
+
+    async def send(command:Any, _attach:bool = False) -> None:
+        if next(command)["method"] == "DOM.enable":
+            await hang()
+
+    async def search() -> None:
+        async with asyncio.timeout(0.05):
+            await Tab.xpath(cast(Tab, SimpleNamespace(send = send, find_all = hang)), "//a", timeout = 0)
+
+    task = asyncio.create_task(search())
+    done, _ = await asyncio.wait({task}, timeout = 2)
+    task.cancel()
+    assert done, "xpath() ignored the timeout"
+    assert isinstance(task.exception(), TimeoutError)
