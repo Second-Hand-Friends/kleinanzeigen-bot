@@ -239,7 +239,13 @@ class BrowserConfig(ContextualModel):
         description = "Chrome extensions to load (optional). Leave as [] for no extensions. Add .crx file paths relative to config file",
         examples = ['"extensions/adblock.crx"', '"/absolute/path/to/extension.crx"'],
     )
-    use_private_window:bool = Field(default = True, description = "open browser in private/incognito mode (recommended to avoid cookie conflicts)")
+    use_private_window:bool = Field(
+        default = True,
+        description = (
+            "open browser in private/incognito mode. No cookies are kept between runs, so the bot logs in again on every run; "
+            "repeated logins can trigger a temporary IP block. Set to false to reuse the login session"
+        ),
+    )
     user_data_dir:str | None = Field(
         default = "",
         description = (
