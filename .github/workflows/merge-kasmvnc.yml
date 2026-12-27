@@ -4,6 +4,8 @@
 name: Merge KasmVNC update
 
 on:
+  # Runs only trusted code from main, never PR code or artifacts.
+  # arbitre ignore=dangerous-triggers
   workflow_run:
     workflows: [Build]
     types: [completed]

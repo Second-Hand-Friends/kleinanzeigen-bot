@@ -45,6 +45,7 @@ jobs:
         # see https://github.com/organizations/Second-Hand-Friends/settings/apps/kleinanzeigen-bot-tu
         client-id: ${{ vars.DEPS_UPDATER_CLIENT_ID }}
         private-key: ${{ secrets.DEPS_UPDATER_PRIVATE_KEY }}
+        permission-contents: write
 
 
     - name: Git Checkout

@@ -7,21 +7,25 @@ on:
   workflow_dispatch:
     # https://github.blog/changelog/2020-07-06-github-actions-manual-triggers-with-workflow_dispatch/
 
-permissions:
-  issues: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   stale:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
+    permissions:
+      issues: write
+      pull-requests: write
+
     steps:
     - name: Git checkout
-      uses: actions/checkout@v7.0.1  # https://github.com/actions/checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # https://github.com/actions/checkout
 
     - name: Run stale action
-      uses: actions/stale@v11  # https://github.com/actions/stale
+      uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93 # v11.0.0
+      # https://github.com/actions/stale
       with:
         days-before-stale: 90
         days-before-close: 14
@@ -38,7 +42,8 @@ jobs:
           security
 
     - name: Run stale action (for enhancements)
-      uses: actions/stale@v11  # https://github.com/actions/stale
+      uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93 # v11.0.0
+      # https://github.com/actions/stale
       with:
         days-before-stale: 360
         days-before-close: 14

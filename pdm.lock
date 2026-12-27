@@ -5,20 +5,10 @@
 groups = ["default", "dev"]
 strategy = ["inherit_metadata"]
 lock_version = "4.6.0"
-content_hash = "sha256:1755e1fb08acb150633d4222286a4e20d65eb9620d371963b6e5adf81ff37d2e"
+content_hash = "sha256:3dd0503436c47390b6cf41ddadf50bf190f1ac9d89cbab891eb2f58f955517f9"
 
 [[metadata.targets]]
 requires_python = ">=3.12,<3.16"
-
-[[package]]
-name = "actionlint-py"
-version = "1.7.12.25"
-requires_python = ">=3.7"
-summary = "Python wrapper around invoking actionlint (https://github.com/rhysd/actionlint)"
-groups = ["dev"]
-files = [
-    {file = "actionlint_py-1.7.12.25.tar.gz", hash = "sha256:83f83be4cd317c79b15cbb7022787513a6994f00bfb2dd8da02fa4e62b4f640d"},
-]
 
 [[package]]
 name = "altgraph"
@@ -50,6 +40,21 @@ groups = ["default", "dev"]
 files = [
     {file = "annotated_types-0.8.0-py3-none-any.whl", hash = "sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0"},
     {file = "annotated_types-0.8.0.tar.gz", hash = "sha256:13b2beaad985e05e2d6407ee4c4f35590b11f8d693a258a561055cac8f64cab7"},
+]
+
+[[package]]
+name = "arbitre"
+version = "3.2.0"
+requires_python = ">=3.10"
+summary = "Static checker for GitHub Actions workflow files"
+groups = ["dev"]
+files = [
+    {file = "arbitre-3.2.0-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:2880486bd787b37d6c1a33f6b60bc13dd14ea834471e7e170d6d85ec4a893802"},
+    {file = "arbitre-3.2.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:bb04c2787d03ebc11f4f7a53f9819cfff2bf444f2e95ce807d6e6c074efd7395"},
+    {file = "arbitre-3.2.0-py3-none-manylinux_2_17_aarch64.whl", hash = "sha256:1a6235b5d3179b645988355270896b6b58dcdaa4a87988b3143b321ddd97d939"},
+    {file = "arbitre-3.2.0-py3-none-manylinux_2_17_x86_64.whl", hash = "sha256:92f9ee005e38ba7c38c6c7b1354f771ac3216a6bffe3e9e586884b21298d569a"},
+    {file = "arbitre-3.2.0-py3-none-win_amd64.whl", hash = "sha256:ff28ed4d1e2163050a9bfd5ffd066a7bcba265b7cbab2aa43d1e8ac05ac48605"},
+    {file = "arbitre-3.2.0-py3-none-win_arm64.whl", hash = "sha256:4b7068a89e363044fc42892139a97f1315015dccefaf6afe9e51a91fe37824d6"},
 ]
 
 [[package]]

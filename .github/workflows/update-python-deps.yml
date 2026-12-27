@@ -19,9 +19,9 @@ defaults:
 env:
   PYTHON_VERSION: "3.12"
 
+# Pushing and creating the PR use the GitHub App token.
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
 
@@ -50,6 +50,8 @@ jobs:
         # see https://github.com/organizations/Second-Hand-Friends/settings/apps/kleinanzeigen-bot-tu
         client-id: ${{ vars.DEPS_UPDATER_CLIENT_ID }}
         private-key: ${{ secrets.DEPS_UPDATER_PRIVATE_KEY }}
+        permission-contents: write
+        permission-pull-requests: write
 
 
     - name: Git Checkout
