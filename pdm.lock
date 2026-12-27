@@ -5,7 +5,7 @@
 groups = ["default", "dev"]
 strategy = ["inherit_metadata"]
 lock_version = "4.6.0"
-content_hash = "sha256:85a55c13a3bf0747f1f636810cf3d6cc185635a27b46a766e541da0ada69c2e3"
+content_hash = "sha256:33973707f22fa7a33594142c9c067f4fdb97264ec74310eac8b695f4922b3343"
 
 [[metadata.targets]]
 requires_python = ">=3.12,<3.16"
@@ -1130,7 +1130,7 @@ files = [
 
 [[package]]
 name = "nodriver"
-version = "0.50.6"
+version = "0.50.99"
 requires_python = ">=3.9"
 summary = "[Docs here](https://ultrafunkamsterdam.github.io/nodriver)"
 groups = ["default"]
@@ -1140,8 +1140,8 @@ dependencies = [
     "websockets>=14",
 ]
 files = [
-    {file = "nodriver-0.50.6-py3-none-any.whl", hash = "sha256:cdedcb2f8a5d2bbe2014139d7c84cd16d693f2bb510e3dd5370ec080e12821c6"},
-    {file = "nodriver-0.50.6.tar.gz", hash = "sha256:ea3918af54c1417f1a4bca12a023c8d7dd75673486494190c90022ad36625f3b"},
+    {file = "nodriver-0.50.99-py3-none-any.whl", hash = "sha256:8d5dd09e2ecb73829c970989db110dbae5b48937bad86745fb3175969a03d93d"},
+    {file = "nodriver-0.50.99.tar.gz", hash = "sha256:baf8de532bf1e78c9298ab7ea56ea6a586a904290ce6b9ee7dd9ba6f40373211"},
 ]
 
 [[package]]

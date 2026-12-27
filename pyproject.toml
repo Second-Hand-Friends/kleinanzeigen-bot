@@ -40,7 +40,7 @@ requires-python = ">=3.12,<3.16"
 dependencies = [
   "certifi",
   "colorama",
-  "nodriver==0.50.6",
+  "nodriver==0.50.99",
   "platformdirs>=2.1.0",
   "pydantic>=2.11.0",
   "ruamel.yaml",
