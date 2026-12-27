@@ -78,15 +78,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-        - macos-15-intel  # X86
-        - macos-latest  # ARM
-        PYTHON_VERSION: ["3.12"]
-        PUBLISH_RELEASE: [true]
-        exclude:
-        # The slow Intel job never found a platform-specific bug; build it only where its binary is needed.
-        - os: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'none' }}
         include:
+        - os: macos-15-intel  # X86
+          PYTHON_VERSION: "3.12"
+          PUBLISH_RELEASE: true
+        - os: macos-latest  # ARM
+          PYTHON_VERSION: "3.12"
+          PUBLISH_RELEASE: true
         - os: ubuntu-24.04  # Keep the bundled CPython compatible with CPUs without AVX.
           PYTHON_VERSION: "3.12"
           PUBLISH_RELEASE: true
