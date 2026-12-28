@@ -42,7 +42,7 @@ _CONFIG:Config = Config.model_validate({
 class FakeSyncBot(KleinanzeigenBot):
     """Run the real CLI dispatch and ad loading against canned manage-ads API pages instead of a browser."""
 
-    def __init__(self, responses:list[PageResponse], *, during_login:Callable[[], None] | None = None) -> None:
+    def __init__(self, responses:list[PageResponse], *, during_login:Callable[[], object] | None = None) -> None:
         super().__init__()
         self.responses = responses
         self.during_login = during_login
@@ -366,10 +366,49 @@ async def test_disable_missing_reports_files_removed_after_loading(tmp_path:Path
 
 
 @pytest.mark.asyncio
+async def test_disable_missing_skips_ads_deactivated_after_loading(tmp_path:Path, caplog:pytest.LogCaptureFixture) -> None:
+    ad_path = tmp_path / "ad_111.yaml"
+    _write_ad(ad_path, _ad_body(111, active = True))
+    # The odd spacing would be normalized if the file were rewritten.
+    edited_text = _ad_body(111).replace("price: 100", "price:   100")
+    bot = FakeSyncBot([_response([])], during_login = lambda: ad_path.write_text(edited_text, encoding = "utf-8"))
+
+    with caplog.at_level(logging.INFO):
+        await bot.run(_args(tmp_path, "--disable-missing"))
+
+    assert ad_path.read_text(encoding = "utf-8") == edited_text
+    assert "1 not found online, 0 disabled, 0 failed" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_disable_missing_continues_after_a_file_became_a_list(tmp_path:Path) -> None:
+    broken_path = tmp_path / "ad_111.yaml"
+    _write_ad(broken_path, _ad_body(111, active = True))
+    other_path = tmp_path / "ad_222.yaml"
+    _write_ad(other_path, _ad_body(222, active = True))
+    bot = FakeSyncBot([_response([])], during_login = lambda: broken_path.write_text("[111]\n", encoding = "utf-8"))
+
+    with pytest.raises(AdBatchError, match = "Failed to save 1 ad"):
+        await bot.run(_args(tmp_path, "--disable-missing"))
+
+    assert broken_path.read_text(encoding = "utf-8") == "[111]\n"
+    assert dicts.load_dict(str(other_path))["active"] is False
+
+
+def test_quoted_ids_are_not_reported_as_changed(tmp_path:Path) -> None:
+    ad_path = tmp_path / "ad_111.yaml"
+    _write_ad(ad_path, _ad_body(111, active = True).replace("id: 111", "id: '111'"))
+
+    assert status_sync.sync_ad_status([_loaded(ad_path)], [{"id": 111, "state": "active"}]).updated == 1
+    assert status_sync.sync_ad_status([_loaded(ad_path)], [], disable_missing = True).disabled == 1
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("options", [[], ["--disable-missing"]])
 @pytest.mark.parametrize("responses", [
     [_response([{"id": 111, "title": "Missing state"}])],
     [_response([{"id": 111, "state": "active"}], last = 2), TimeoutError("fake second page timeout")],
+    [_response([{"id": 222, "state": "active"}], last = 3), _response([], page = 2, last = 3)],
 ])
 async def test_sync_status_fails_without_changes_on_incomplete_online_list(
     responses:list[PageResponse], options:list[str], tmp_path:Path,

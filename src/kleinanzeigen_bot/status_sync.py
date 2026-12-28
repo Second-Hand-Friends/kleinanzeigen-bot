@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Final
 from ruamel.yaml.error import YAMLError
 
 from . import download_selection as _download_selection
+from . import published_ads as _published_ads
 from .utils import dicts as _dicts
 from .utils import loggers as _loggers
 from .utils.exceptions import AdBatchError
@@ -121,11 +122,13 @@ def _reload_ad(entry:LoadedAd, result:SyncStatusResult) -> dict[str, Any] | None
     ad_file, ad_file_relative, ad_cfg, _ad_cfg_orig = entry
     try:
         current = _dicts.load_dict(ad_file, "ad")
+        if not isinstance(current, dict):
+            raise ValueError(type(current).__name__)
     except (OSError, ValueError, YAMLError) as ex:
         LOG.error(" -> FAILED: could not re-read ad [%s]: %s", ad_file_relative, ex)
         result.failed += 1
         return None
-    if current.get("id") != ad_cfg.id:
+    if not _published_ads.ad_matches_id(current, ad_cfg.id):
         LOG.warning(" -> SKIPPED: ad [%s] changed its ID since it was loaded; run sync-status again", ad_file_relative)
         result.failed += 1
         return None
@@ -149,6 +152,9 @@ def _disable_ad(entry:LoadedAd, result:SyncStatusResult) -> None:
     _ad_file, ad_file_relative, ad_cfg, _ad_cfg_orig = entry
     current = _reload_ad(entry, result)
     if current is None:
+        return
+    if current.get("active") is False:
+        LOG.info(" -> SKIPPED: inactive ad [%s]", ad_file_relative)
         return
     current["active"] = False
     if _save_ad(entry, current, result):

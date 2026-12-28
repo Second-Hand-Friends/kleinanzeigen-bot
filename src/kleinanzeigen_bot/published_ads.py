@@ -177,6 +177,9 @@ def _determine_next_page(
 
     if raw_ads_count == 0:
         LOG.info("No ads found on page %s, stopping pagination", requested_page)
+        if strict and (total_pages is not None or paging.get("next") is not None):
+            # The last page was handled above, so ads on the announced following pages would be missed.
+            raise PublishedAdsFetchIncompleteError(_("No ads found on page %s, stopping pagination") % requested_page)
         return None
 
     LOG.debug("Page %s: fetched %s ads (numFound=%s)", requested_page, raw_ads_count, paging.get("numFound"))
