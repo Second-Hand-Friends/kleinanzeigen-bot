@@ -115,11 +115,11 @@ def _write_ad(path:Path, body:str) -> str:
     return text
 
 
-def _ad_body(ad_id:int | None, *, extra:str = "") -> str:
+def _ad_body(ad_id:int | None, *, active:bool = False, extra:str = "") -> str:
     id_line = f"id: {ad_id}\n" if ad_id is not None else ""
     return (
         "# yaml-language-server: $schema=https://example.invalid/ad.schema.json\n"
-        "active: false  # a local publishing flag that sync-status must not touch\n"
+        f"active: {str(active).lower()}  # a local publishing flag that sync-status must not touch\n"
         "title: Local car with a long enough title\n"
         "description: |\n"
         "  First line\n"
@@ -149,6 +149,8 @@ def test_sync_status_is_accepted_and_documented() -> None:
     assert "--ads=all|<id(s)> (sync-status)" in help_text(language = "en")
     assert "sync-status - Übernimmt Online-Status und Ablaufdatum" in help_text(language = "de")
     assert "--ads=all|<id(s)> (sync-status)" in help_text(language = "de")
+    assert "--disable-missing" in help_text(language = "en")
+    assert "--disable-missing" in help_text(language = "de")
 
 
 @pytest.mark.asyncio
@@ -186,7 +188,7 @@ async def test_sync_status_writes_only_online_state_and_expiry(tmp_path:Path, ca
     assert f"UNCHANGED: ad [{_rel('ad_222.yaml')}] (ID: 222)" in caplog.text
     assert f"NOT FOUND ONLINE: ad [{_rel('ad_333.yaml')}] (ID: 333)" in caplog.text
     assert "Online ad 444 ('Online only') has no local ad file." in caplog.text
-    assert "DONE: Checked 3 ads: 1 updated, 1 unchanged, 1 not found online, 0 failed" in caplog.text
+    assert "DONE: Checked 3 ads: 1 updated, 1 unchanged, 1 not found online, 0 disabled, 0 failed" in caplog.text
 
 
 @pytest.mark.asyncio
@@ -304,18 +306,81 @@ async def test_sync_status_reports_files_removed_after_loading(tmp_path:Path, ca
 
 
 @pytest.mark.asyncio
+async def test_disable_missing_deactivates_only_ads_not_listed_online(tmp_path:Path, caplog:pytest.LogCaptureFixture) -> None:
+    missing_path = tmp_path / "ad_111.yaml"
+    missing_text = _write_ad(missing_path, _ad_body(111, active = True))
+    online_path = tmp_path / "ad_222.yaml"
+    _write_ad(online_path, _ad_body(222, active = True))
+    inactive_path = tmp_path / "ad_333.yaml"
+    # The odd spacing would be normalized if the file were rewritten.
+    inactive_text = _write_ad(inactive_path, _ad_body(333).replace("price: 100", "price:   100"))
+    draft_path = tmp_path / "ad_draft.yaml"
+    draft_text = _write_ad(draft_path, _ad_body(None, active = True))
+    bot = FakeSyncBot([_response([{"id": 222, "state": "active"}])])
+
+    with caplog.at_level(logging.INFO):
+        await bot.run(_args(tmp_path, "--disable-missing"))
+
+    # ruamel keeps the comment in its column, so the longer value takes one of the two spaces before it.
+    assert missing_path.read_text(encoding = "utf-8") == missing_text.replace("active: true  #", "active: false #")
+    assert dicts.load_dict(str(online_path))["active"] is True
+    assert inactive_path.read_text(encoding = "utf-8") == inactive_text
+    assert draft_path.read_text(encoding = "utf-8") == draft_text
+    assert f"DISABLED: ad [{_rel('ad_111.yaml')}] (ID: 111)" in caplog.text
+    assert "DONE: Checked 3 ads: 1 updated, 0 unchanged, 2 not found online, 1 disabled, 0 failed" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_missing_ads_stay_active_without_disable_missing(tmp_path:Path) -> None:
+    ad_path = tmp_path / "ad_111.yaml"
+    ad_text = _write_ad(ad_path, _ad_body(111, active = True))
+
+    await FakeSyncBot([_response([])]).run(_args(tmp_path))
+
+    assert ad_path.read_text(encoding = "utf-8") == ad_text
+
+
+@pytest.mark.asyncio
+async def test_disable_missing_respects_selected_ids(tmp_path:Path) -> None:
+    selected_path = tmp_path / "ad_111.yaml"
+    _write_ad(selected_path, _ad_body(111, active = True))
+    other_path = tmp_path / "ad_222.yaml"
+    other_text = _write_ad(other_path, _ad_body(222, active = True))
+
+    await FakeSyncBot([_response([])]).run(_args(tmp_path, "--disable-missing", "--ads=111"))
+
+    assert dicts.load_dict(str(selected_path))["active"] is False
+    assert other_path.read_text(encoding = "utf-8") == other_text
+
+
+@pytest.mark.asyncio
+async def test_disable_missing_reports_files_removed_after_loading(tmp_path:Path) -> None:
+    ad_path = tmp_path / "ad_111.yaml"
+    _write_ad(ad_path, _ad_body(111, active = True))
+    bot = FakeSyncBot([_response([])], during_login = ad_path.unlink)
+
+    with pytest.raises(AdBatchError, match = "Failed to save 1 ad"):
+        await bot.run(_args(tmp_path, "--disable-missing"))
+
+    assert not ad_path.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("options", [[], ["--disable-missing"]])
 @pytest.mark.parametrize("responses", [
     [_response([{"id": 111, "title": "Missing state"}])],
     [_response([{"id": 111, "state": "active"}], last = 2), TimeoutError("fake second page timeout")],
 ])
-async def test_sync_status_fails_without_changes_on_incomplete_online_list(responses:list[PageResponse], tmp_path:Path) -> None:
+async def test_sync_status_fails_without_changes_on_incomplete_online_list(
+    responses:list[PageResponse], options:list[str], tmp_path:Path,
+) -> None:
     """An incomplete online list would wrongly report ads as missing online, so nothing is written."""
     ad_path = tmp_path / "ad_111.yaml"
-    ad_text = _write_ad(ad_path, _ad_body(111))
+    ad_text = _write_ad(ad_path, _ad_body(111, active = True))
     bot = FakeSyncBot(responses)
 
     with pytest.raises(PublishedAdsFetchIncompleteError):
-        await bot.run(_args(tmp_path))
+        await bot.run(_args(tmp_path, *options))
 
     assert ad_path.read_text(encoding = "utf-8") == ad_text
     assert bot.closed

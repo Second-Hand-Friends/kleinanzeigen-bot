@@ -6,8 +6,9 @@
 The online data comes from the same manage-ads JSON API that ``list`` uses
 (:func:`published_ads.fetch_published_ads`). Only the auto-managed fields
 ``online_state`` and ``expires_on`` are written. Both are excluded from the
-content hash, so a sync never makes an ad count as "changed". Nothing is changed
-online, and no local file is created, deleted or otherwise modified.
+content hash, so a sync never makes an ad count as "changed". With
+``--disable-missing``, ads no longer listed online also get ``active: false``.
+Nothing is changed online, and no local file is created, deleted or otherwise modified.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ class SyncStatusResult:
     updated:int = 0
     unchanged:int = 0
     not_found_online:int = 0
+    disabled:int = 0
     failed:int = 0
 
 
@@ -110,21 +112,55 @@ def _stored_expiry(value:Any) -> Any:
     return value
 
 
-def _sync_ad(entry:LoadedAd, online_ad:PublishedAd, result:SyncStatusResult) -> None:
-    """Write the online state and expiry date of one ad to its file if they differ from the stored values."""
-    ad_file, ad_file_relative, ad_cfg, _ad_cfg_orig = entry
+def _reload_ad(entry:LoadedAd, result:SyncStatusResult) -> dict[str, Any] | None:
+    """Re-read the ad file right before writing; return ``None`` (counted as failed) if it is unusable.
 
-    # Re-read the file right before writing: it was loaded before the login and the online fetch, and an edit
-    # made in the meantime (e.g. a changed price) must not be overwritten with the content loaded earlier.
+    It was loaded before the login and the online fetch, and an edit made in the meantime
+    (e.g. a changed price) must not be overwritten with the content loaded earlier.
+    """
+    ad_file, ad_file_relative, ad_cfg, _ad_cfg_orig = entry
     try:
         current = _dicts.load_dict(ad_file, "ad")
     except (OSError, ValueError, YAMLError) as ex:
         LOG.error(" -> FAILED: could not re-read ad [%s]: %s", ad_file_relative, ex)
         result.failed += 1
-        return
+        return None
     if current.get("id") != ad_cfg.id:
         LOG.warning(" -> SKIPPED: ad [%s] changed its ID since it was loaded; run sync-status again", ad_file_relative)
         result.failed += 1
+        return None
+    return current
+
+
+def _save_ad(entry:LoadedAd, content:dict[str, Any], result:SyncStatusResult) -> bool:
+    """Save the ad file; return ``False`` (counted as failed) if that is not possible."""
+    ad_file, ad_file_relative, _ad_cfg, _ad_cfg_orig = entry
+    try:
+        _dicts.save_dict(ad_file, content)
+    except OSError as ex:
+        LOG.error(" -> FAILED: could not save ad [%s]: %s", ad_file_relative, ex)
+        result.failed += 1
+        return False
+    return True
+
+
+def _disable_ad(entry:LoadedAd, result:SyncStatusResult) -> None:
+    """Set ``active: false`` in the file of an ad that is no longer listed online."""
+    _ad_file, ad_file_relative, ad_cfg, _ad_cfg_orig = entry
+    current = _reload_ad(entry, result)
+    if current is None:
+        return
+    current["active"] = False
+    if _save_ad(entry, current, result):
+        LOG.info(" -> DISABLED: ad [%s] (ID: %s) is not listed in your account; set to active: false", ad_file_relative, ad_cfg.id)
+        result.disabled += 1
+
+
+def _sync_ad(entry:LoadedAd, online_ad:PublishedAd, result:SyncStatusResult) -> None:
+    """Write the online state and expiry date of one ad to its file if they differ from the stored values."""
+    _ad_file, ad_file_relative, ad_cfg, _ad_cfg_orig = entry
+    current = _reload_ad(entry, result)
+    if current is None:
         return
     stored_state = current.get("online_state")
     stored_expires_on = _stored_expiry(current.get("expires_on"))
@@ -152,11 +188,7 @@ def _sync_ad(entry:LoadedAd, online_ad:PublishedAd, result:SyncStatusResult) -> 
     _set_or_remove(current, "online_state", new_state)
     if expiry_valid:
         _set_or_remove(current, "expires_on", new_expires_on.isoformat() if new_expires_on else None)
-    try:
-        _dicts.save_dict(ad_file, current)
-    except OSError as ex:
-        LOG.error(" -> FAILED: could not save ad [%s]: %s", ad_file_relative, ex)
-        result.failed += 1
+    if not _save_ad(entry, current, result):
         return
 
     LOG.info(
@@ -174,10 +206,12 @@ def sync_ad_status(
     online_ads:list[PublishedAd],
     *,
     report_online_ads_without_local_file:bool = True,
+    disable_missing:bool = False,
 ) -> SyncStatusResult:
     """Match ``ads`` to ``online_ads`` by ID and write each ad's online state and expiry date to its file.
 
-    - Local ads not listed online are reported and left unchanged.
+    - Local ads not listed online are reported and left unchanged, or set to ``active: false``
+      when ``disable_missing`` is set.
     - Online ads without a local file are reported when ``report_online_ads_without_local_file`` is set.
 
     :raises AdBatchError: if at least one ad file could not be saved (after all other ads were processed)
@@ -194,8 +228,11 @@ def sync_ad_status(
         _ad_file, ad_file_relative, ad_cfg, _ad_cfg_orig = entry
         matching_ad = online_by_id.get(ad_cfg.id) if ad_cfg.id is not None else None
         if matching_ad is None:
-            LOG.warning(" -> NOT FOUND ONLINE: ad [%s] (ID: %s) is not listed in your account; local file left unchanged", ad_file_relative, ad_cfg.id)
             result.not_found_online += 1
+            if disable_missing and ad_cfg.active:
+                _disable_ad(entry, result)
+            else:
+                LOG.warning(" -> NOT FOUND ONLINE: ad [%s] (ID: %s) is not listed in your account; local file left unchanged", ad_file_relative, ad_cfg.id)
             continue
         _sync_ad(entry, matching_ad, result)
 
@@ -209,8 +246,8 @@ def sync_ad_status(
 
     LOG.info("############################################")
     LOG.info(
-        "DONE: Checked %s: %s updated, %s unchanged, %s not found online, %s failed",
-        pluralize("ad", len(ads)), result.updated, result.unchanged, result.not_found_online, result.failed,
+        "DONE: Checked %s: %s updated, %s unchanged, %s not found online, %s disabled, %s failed",
+        pluralize("ad", len(ads)), result.updated, result.unchanged, result.not_found_online, result.disabled, result.failed,
     )
     LOG.info("############################################")
 

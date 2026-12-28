@@ -58,7 +58,7 @@ Description values can be multiline. See <https://yaml-multiline.info/> for YAML
 - `publish` and `update` also skip inactive ads when they are named by ID.
 - `delete`, `extend`, `reserve` and `activate` act on ads that are already online, so an ad named explicitly by ID (e.g. `--ads=1,2,3`) is processed even if `active: false`.
 - `download` ignores the flag and sets it according to the ad's state on the website.
-- `sync-status` never changes the flag; it records the ad's state on the website in [`online_state`](#auto-managed-fields) instead.
+- `sync-status` does not change the flag; it records the ad's state on the website in [`online_state`](#auto-managed-fields) instead. Only with `--disable-missing` does it set `active: false` for ads that are no longer listed online.
 - `after_delete: DISABLE` sets `active: false` after a successful delete.
 
 ```yaml

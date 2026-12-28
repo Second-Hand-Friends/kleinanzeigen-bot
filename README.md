@@ -310,6 +310,7 @@ Options:
   --force           - alias for '--ads=all'
   --keep-old        - don't delete old ads on republication
   --preserve-local-settings - force-enable preservation of local-only settings on re-download (overrides config value of false)
+  --disable-missing - sets local ads that are no longer listed online to "active: false" (sync-status only)
   --config=<PATH>   - path to the config YAML or JSON file (does not implicitly change workspace mode)
   --workspace-mode=portable|xdg - overrides workspace mode for this run
   --logfile=<PATH>  - path to the logfile (DEFAULT: depends on active workspace mode)
@@ -331,6 +332,11 @@ you extended a listing on the website. All other local settings stay unchanged, 
 count as changed for `publish`/`update`, and nothing is changed online. Local ads that are not
 listed online and online listings without a local file are reported, not deleted or downloaded.
 Use `--ads=<id(s)>` to sync only specific ads.
+
+`sync-status --disable-missing` additionally sets `active: false` in local ad files whose ad is no longer
+listed online, e.g. because you deleted it on the website after a sale, so `publish` does not put it online
+again. Make sure the bot is logged in to the account the ads belong to: ads of another account are not listed
+and would be disabled too. To publish such an ad again, set `active: true`.
 
 `publish` and `update` process the remaining ads when an individual ad fails, then
 exit with status `1` if any ads failed. Visible form-validation errors include the

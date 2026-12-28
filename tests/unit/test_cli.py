@@ -116,6 +116,10 @@ class TestCliParseArgs:
         assert parsed.preserve_local_settings is True
         assert parsed.command == "download"
 
+    def test_parses_disable_missing_flag(self) -> None:
+        assert cli.parse_args(["script.py", "sync-status", "--disable-missing"]).disable_missing is True
+        assert cli.parse_args(["script.py", "sync-status"]).disable_missing is False
+
 
 class TestCliHelpText:
     def test_show_help_uses_german_text(self, capsys:pytest.CaptureFixture[str], monkeypatch:pytest.MonkeyPatch) -> None:
