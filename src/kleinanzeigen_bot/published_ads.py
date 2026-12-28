@@ -119,7 +119,7 @@ def _parse_published_ads_page(
             raise PublishedAdsFetchIncompleteError(_("Unexpected JSON payload on page %s (content: %s)") % (page, snippet))
         return None
 
-    page_ads = json_data.get("ads", [])
+    page_ads = json_data.get("ads", None if strict else [])
     if not isinstance(page_ads, list):
         preview = _truncate_preview(str(page_ads))
         LOG.warning("Unexpected 'ads' type on page %s: %s value: %s", page, type(page_ads).__name__, preview)

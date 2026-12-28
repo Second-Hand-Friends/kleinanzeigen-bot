@@ -122,8 +122,6 @@ def _reload_ad(entry:LoadedAd, result:SyncStatusResult) -> dict[str, Any] | None
     ad_file, ad_file_relative, ad_cfg, _ad_cfg_orig = entry
     try:
         current = _dicts.load_dict(ad_file, "ad")
-        if not isinstance(current, dict):
-            raise ValueError(type(current).__name__)
     except (OSError, ValueError, YAMLError) as ex:
         LOG.error(" -> FAILED: could not re-read ad [%s]: %s", ad_file_relative, ex)
         result.failed += 1
@@ -152,9 +150,6 @@ def _disable_ad(entry:LoadedAd, result:SyncStatusResult) -> None:
     _ad_file, ad_file_relative, ad_cfg, _ad_cfg_orig = entry
     current = _reload_ad(entry, result)
     if current is None:
-        return
-    if current.get("active") is False:
-        LOG.info(" -> SKIPPED: inactive ad [%s]", ad_file_relative)
         return
     current["active"] = False
     if _save_ad(entry, current, result):

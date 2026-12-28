@@ -658,7 +658,6 @@ kleinanzeigen_bot/status_sync.py:
     " -> FAILED: could not save ad [%s]: %s": " -> FEHLER: Anzeige [%s] konnte nicht gespeichert werden: %s"
 
   _disable_ad:
-    " -> SKIPPED: inactive ad [%s]": " -> ÜBERSPRUNGEN: inaktive Anzeige [%s]"
     " -> DISABLED: ad [%s] (ID: %s) is not listed in your account; set to active: false": " -> DEAKTIVIERT: Anzeige [%s] (ID: %s) ist nicht in Ihrem Konto gelistet; auf active: false gesetzt"
 
   _sync_ad:

@@ -372,6 +372,16 @@ class TestJSONPagination:
                 await published_ads.fetch_published_ads(web = bot, root_url = bot.root_url, strict = True)
 
     @pytest.mark.asyncio
+    async def test_fetch_published_ads_strict_raises_on_missing_ads_field(self, bot:KleinanzeigenBot) -> None:
+        """A renamed or missing field must not look like an empty account."""
+        response = {"content": json.dumps({"paging": {"pageNum": 1, "last": 1}})}
+        with (
+            patch.object(bot, "web_request", new_callable = AsyncMock, return_value = response),
+            pytest.raises(PublishedAdsFetchIncompleteError, match = "Unexpected 'ads' type on page 1"),
+        ):
+            await published_ads.fetch_published_ads(web = bot, root_url = bot.root_url, strict = True)
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("paging", [{"pageNum": 1, "last": 1}, {"pageNum": 1, "last": 0}, {"pageNum": 1}])
     async def test_fetch_published_ads_strict_accepts_an_empty_account(self, bot:KleinanzeigenBot, paging:dict[str, int]) -> None:
         response = {"content": json.dumps({"ads": [], "paging": paging})}
