@@ -25,6 +25,15 @@ from kleinanzeigen_bot.model.update_check_state import UpdateCheckState
 logger = logging.getLogger(__name__)
 
 
+def _describe_error(ex:Exception) -> str:
+    """Return the error text, for HTTP errors with the rate limit headers and the start of the response body."""
+    if not isinstance(ex, requests.HTTPError) or ex.response is None:
+        return str(ex)
+    details = [f"{name}: {value}" for name, value in ex.response.headers.items() if name.lower().startswith(("retry-after", "x-ratelimit-"))]
+    details.append(f"body: {' '.join(ex.response.text.split())[:200]}")
+    return f"{ex} ({', '.join(details)})"
+
+
 class UpdateChecker:
     """Checks for updates to the bot."""
 
@@ -89,7 +98,7 @@ class UpdateChecker:
             commit_hash = str(sha) if sha else None
             return commit_hash, commit_date
         except Exception as e:
-            logger.warning("Could not resolve commit '%s': %s", commitish, e)
+            logger.warning("Could not resolve commit '%s': %s", commitish, _describe_error(e))
             return None, None
 
     def _get_short_commit_hash(self, commit:str) -> str:
@@ -148,7 +157,7 @@ class UpdateChecker:
                 logger.warning("Unknown update channel: %s", self.config.update_check.channel)
                 return None
         except Exception as e:
-            logger.warning("Could not get releases: %s", e)
+            logger.warning("Could not get releases: %s", _describe_error(e))
             return None
 
         # Get release commit-ish (use tag name to avoid branch tip drift)
@@ -183,6 +192,10 @@ class UpdateChecker:
         if not local_commitish:
             logger.warning("Could not determine local commit hash.")
             return
+
+        # Save the time before the requests, so that the interval also applies after a failed check
+        self.state.update_last_check()
+        self.state.save(self.state_file)
 
         # --- Fetch release info from GitHub using correct endpoint per channel ---
         result = self._get_release_and_commitish()
@@ -228,7 +241,3 @@ class UpdateChecker:
                 self._get_short_commit_hash(release_commit),
                 release_commit_date.strftime("%Y-%m-%d %H:%M:%S"),
             )
-
-        # Update the last check time
-        self.state.update_last_check()
-        self.state.save(self.state_file)

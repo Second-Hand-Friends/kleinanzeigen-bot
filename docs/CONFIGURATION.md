@@ -395,6 +395,7 @@ update_check:
 - `s`: seconds, `m`: minutes, `h`: hours, `d`: days
 - Examples: `7d` (7 days), `12h` (12 hours), `30d` (30 days)
 - Validation: minimum 1 day, maximum 30 days
+- The interval also applies after a failed check. Run `kleinanzeigen-bot update-check` to check again right away.
 
 **Channels:**
 
