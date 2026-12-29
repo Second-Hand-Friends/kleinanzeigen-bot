@@ -387,6 +387,7 @@ kleinanzeigen_bot/publishing_form.py:
   set_pricing_fields:
     "Failed to set price type '%s'": "Fehler beim Setzen des Preistyps '%s'"
     "Direct-buy (sell_directly) is not available for the selected category. Skipping.": "Direktkauf (sell_directly) ist für die ausgewählte Kategorie nicht verfügbar. Überspringe."
+    "No direct-buy control found in the form, so direct-buy (sell_directly) could not be disabled.": "Im Formular wurde kein Bedienelement für den Direktkauf gefunden, daher konnte der Direktkauf (sell_directly) nicht deaktiviert werden."
     "Direct-buy (sell_directly) requires predefined 'shipping_options'. 'shipping_costs' alone is not sufficient.": "Direktkauf (sell_directly) erfordert vordefinierte 'shipping_options'. 'shipping_costs' allein ist nicht ausreichend."
 
   upload_images:

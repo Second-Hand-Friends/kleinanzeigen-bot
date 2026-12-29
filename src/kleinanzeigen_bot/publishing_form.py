@@ -872,6 +872,34 @@ async def upload_images(web:WebScrapingMixin, ad_cfg:Ad) -> None:
     LOG.info(" -> all images uploaded successfully")
 
 
+async def _set_buy_now(web:WebScrapingMixin, *, enabled:bool) -> bool:
+    """Set the direct-buy control to the given state.
+
+    The form shows either two radio buttons or, in a newer variant, a single checkbox.
+
+    Args:
+        web: The web scraping mixin instance.
+        enabled: Whether direct-buy should be enabled.
+
+    Returns:
+        False if the form has neither variant of the control.
+    """
+    quick_dom = web.timeout("quick_dom")
+    radio_id = "ad-buy-now-true" if enabled else "ad-buy-now-false"
+    if await web.web_probe(By.ID, radio_id, timeout = quick_dom):
+        if not await web.web_check(By.ID, radio_id, Is.SELECTED, timeout = quick_dom):
+            await web.web_click(By.ID, radio_id, timeout = quick_dom)
+        return True
+
+    checkbox_id = "ad-buy-now-condensed"
+    if await web.web_probe(By.ID, checkbox_id, timeout = quick_dom):
+        if await web.web_check(By.ID, checkbox_id, Is.SELECTED, timeout = quick_dom) != enabled:
+            await web.web_click(By.ID, checkbox_id, timeout = quick_dom)
+        return True
+
+    return False
+
+
 async def set_pricing_fields(web:WebScrapingMixin, ad_cfg:Ad, ad_defaults:AdDefaults) -> None:
     """Set pricing, direct-buy, and description fields on the ad form.
 
@@ -901,7 +929,6 @@ async def set_pricing_fields(web:WebScrapingMixin, ad_cfg:Ad, ad_defaults:AdDefa
     #############################
     if ad_cfg.type != "WANTED":
         sell_directly = ad_cfg.sell_directly
-        quick_dom = web.timeout("quick_dom")
         if ad_cfg.shipping_type == "SHIPPING":
             if sell_directly and price_type in {"FIXED", "NEGOTIABLE"}:
                 # Publishing guard: predefined shipping_options are required for direct-buy.
@@ -910,20 +937,14 @@ async def set_pricing_fields(web:WebScrapingMixin, ad_cfg:Ad, ad_defaults:AdDefa
                     raise ValueError(
                         _("Direct-buy (sell_directly) requires predefined 'shipping_options'. 'shipping_costs' alone is not sufficient.")
                     )
-                buy_now_true = await web.web_probe(By.ID, "ad-buy-now-true", timeout = quick_dom)
-                if buy_now_true is None:
+                if not await _set_buy_now(web, enabled = True):
                     LOG.warning("Direct-buy (sell_directly) is not available for the selected category. Skipping.")
-                elif not await web.web_check(By.ID, "ad-buy-now-true", Is.SELECTED, timeout = quick_dom):
-                    await web.web_click(By.ID, "ad-buy-now-true", timeout = quick_dom)
-            else:
-                buy_now_false = await web.web_probe(By.ID, "ad-buy-now-false", timeout = quick_dom)
-                if buy_now_false and not await web.web_check(By.ID, "ad-buy-now-false", Is.SELECTED, timeout = quick_dom):
-                    await web.web_click(By.ID, "ad-buy-now-false", timeout = quick_dom)
+            elif not await _set_buy_now(web, enabled = False):
+                # Usually harmless (many categories have no direct-buy), but must not go unnoticed if the form changes again.
+                LOG.info("No direct-buy control found in the form, so direct-buy (sell_directly) could not be disabled.")
         else:
-            # For PICKUP/other types: always opt out of buy-now if the radio exists
-            buy_now_false = await web.web_probe(By.ID, "ad-buy-now-false", timeout = quick_dom)
-            if buy_now_false and not await web.web_check(By.ID, "ad-buy-now-false", Is.SELECTED, timeout = quick_dom):
-                await web.web_click(By.ID, "ad-buy-now-false", timeout = quick_dom)
+            # For PICKUP/other types: always opt out of buy-now if a control exists
+            await _set_buy_now(web, enabled = False)
 
     #############################
     # set description
