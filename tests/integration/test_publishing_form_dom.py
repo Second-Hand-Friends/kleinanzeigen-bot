@@ -160,6 +160,24 @@ async def test_button_combobox_missing_button_raises_timeout(web:WebScrapingMixi
     assert await web.web_execute("clicks") == []
 
 
+@pytest.mark.parametrize(("checked", "enabled"), [(True, False), (False, True), (True, True), (False, False)])
+async def test_buy_now_checkbox_ends_up_in_requested_state(web:WebScrapingMixin, show_html:ShowHtml, checked:bool, enabled:bool) -> None:
+    """The visually hidden checkbox variant can be read and clicked, and the submitted hidden field follows it."""
+    await show_html(f"""
+        <input id="ad-buy-now-condensed" type="checkbox" {"checked" if checked else ""}
+               style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%)">
+        <input type="hidden" name="buyNow" value="{str(checked).lower()}">""")
+    await web.web_execute("""
+        document.getElementById('ad-buy-now-condensed').addEventListener('change', event => {
+            document.querySelector('[name=buyNow]').value = String(event.target.checked);
+        });
+        true
+    """)
+    assert await publishing_form._set_buy_now(web, enabled = enabled)
+    assert await web.web_execute("document.getElementById('ad-buy-now-condensed').checked") is enabled
+    assert await web.web_execute("document.querySelector('[name=buyNow]').value") == str(enabled).lower()
+
+
 async def test_condition_trigger_is_marked_next_to_its_label(web:WebScrapingMixin, show_html:ShowHtml) -> None:
     """The dialog button sharing an ancestor with the condition label is marked; a stale mark is removed."""
     await show_html(

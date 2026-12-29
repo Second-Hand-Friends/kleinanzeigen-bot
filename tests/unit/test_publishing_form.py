@@ -2121,6 +2121,69 @@ class TestPricingFields:
         assert buy_now_false_clicks
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("ad_overrides", "checked", "expected_click"),
+        [
+            pytest.param({"shipping_type": "SHIPPING", "sell_directly": False}, True, True, id = "opt_out_unchecks"),
+            pytest.param({"shipping_type": "SHIPPING", "sell_directly": False}, False, False, id = "opt_out_already_unchecked"),
+            pytest.param({"shipping_type": "PICKUP"}, True, True, id = "pickup_unchecks"),
+            pytest.param({"shipping_type": "SHIPPING", "sell_directly": True, "shipping_options": ["DHL_2"]}, False, True, id = "opt_in_checks"),
+            pytest.param({"shipping_type": "SHIPPING", "sell_directly": True, "shipping_options": ["DHL_2"]}, True, False, id = "opt_in_already_checked"),
+        ],
+    )
+    async def test_buy_now_checkbox_is_toggled_only_when_needed(
+        self,
+        test_bot:KleinanzeigenBot,
+        base_ad_config:dict[str, Any],
+        caplog:pytest.LogCaptureFixture,
+        ad_overrides:dict[str, Any],
+        checked:bool,
+        expected_click:bool,
+    ) -> None:
+        """Forms with a single buy-now checkbox instead of the radio buttons should end up in the configured state."""
+        caplog.set_level(logging.INFO, logger = LOG.name)
+        ad_cfg = Ad.model_validate(base_ad_config | {"price_type": "FIXED", "price": 100} | ad_overrides)
+
+        async def probe_side_effect(selector_type:By, selector_value:str, **_:Any) -> Element | None:
+            return MagicMock() if (selector_type, selector_value) == (By.ID, "ad-buy-now-condensed") else None
+
+        with (
+            patch.object(test_bot, "web_probe", new_callable = AsyncMock, side_effect = probe_side_effect),
+            patch.object(test_bot, "web_check", new_callable = AsyncMock, return_value = checked),
+            patch.object(test_bot, "web_click", new_callable = AsyncMock) as mock_click,
+            patch.object(test_bot, "web_set_input_value", new_callable = AsyncMock),
+            patch("kleinanzeigen_bot.publishing_form.get_ad_description", return_value = "desc"),
+        ):
+            await set_pricing_fields(test_bot, ad_cfg, test_bot.config.ad_defaults)
+
+        buy_now_clicks = [c.args[1] for c in mock_click.call_args_list if "ad-buy-now" in c.args[1]]
+        assert buy_now_clicks == (["ad-buy-now-condensed"] if expected_click else [])
+        assert not [r for r in caplog.records if "sell_directly" in r.message]
+
+    @pytest.mark.asyncio
+    async def test_sell_directly_false_without_control_is_logged(
+        self,
+        test_bot:KleinanzeigenBot,
+        base_ad_config:dict[str, Any],
+        caplog:pytest.LogCaptureFixture,
+    ) -> None:
+        """A missing buy-now control should not be skipped silently when direct-buy is disabled."""
+        caplog.set_level(logging.INFO, logger = LOG.name)
+        ad_cfg = Ad.model_validate(base_ad_config | {"shipping_type": "SHIPPING", "sell_directly": False, "price_type": "FIXED", "price": 100})
+
+        with (
+            patch.object(test_bot, "web_probe", new_callable = AsyncMock, return_value = None),
+            patch.object(test_bot, "web_check", new_callable = AsyncMock),
+            patch.object(test_bot, "web_click", new_callable = AsyncMock),
+            patch.object(test_bot, "web_set_input_value", new_callable = AsyncMock) as mock_set,
+            patch("kleinanzeigen_bot.publishing_form.get_ad_description", return_value = "desc"),
+        ):
+            await set_pricing_fields(test_bot, ad_cfg, test_bot.config.ad_defaults)
+
+        assert any("sell_directly" in r.message and "could not be disabled" in r.message for r in caplog.records)
+        mock_set.assert_any_await("ad-description", "desc")
+
+    @pytest.mark.asyncio
     async def test_description_filled_via_get_ad_description(
         self,
         test_bot:KleinanzeigenBot,
