@@ -351,6 +351,7 @@ kleinanzeigen_bot/publishing_form.py:
     "Could not set contact name.": "Kontaktname konnte nicht gesetzt werden."
     "Could not set contact zipcode: %s": "Kontakt-PLZ konnte nicht gesetzt werden: %s"
     "Failed to set contact zipcode: %s": "Kontakt-PLZ konnte nicht gesetzt werden: %s"
+    "City was not derived from the zip code, entering the zip code again: %s": "Ort wurde nicht aus der PLZ abgeleitet, PLZ wird erneut eingegeben: %s"
     "Could not set contact phone despite visible phone field: %s": "Telefonnummer konnte trotz sichtbarem Feld nicht gesetzt werden: %s"
     ? "Phone number field not present on page. This is expected for many private accounts; commercial accounts may still support phone numbers."
     : "Telefonnummernfeld auf der Seite nicht vorhanden. Dies ist bei vielen privaten Konten zu erwarten; gewerbliche Konten unterstützen Telefonnummern möglicherweise weiterhin."
