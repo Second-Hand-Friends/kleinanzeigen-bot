@@ -650,12 +650,19 @@ kleinanzeigen_bot/status_sync.py:
     " -> SKIPPED: ad [%s] has no ID (not published yet)": " -> ÜBERSPRUNGEN: Anzeige [%s] hat keine ID (noch nicht veröffentlicht)"
     "No local ad file found for ID %s": "Keine lokale Anzeigendatei für ID %s gefunden"
 
-  _sync_ad:
+  _reload_ad:
     " -> FAILED: could not re-read ad [%s]: %s": " -> FEHLER: Anzeige [%s] konnte nicht erneut gelesen werden: %s"
     " -> SKIPPED: ad [%s] changed its ID since it was loaded; run sync-status again": " -> ÜBERSPRUNGEN: Anzeige [%s] hat seit dem Laden ihre ID geändert; sync-status erneut ausführen"
+
+  _save_ad:
+    " -> FAILED: could not save ad [%s]: %s": " -> FEHLER: Anzeige [%s] konnte nicht gespeichert werden: %s"
+
+  _disable_ad:
+    " -> DISABLED: ad [%s] (ID: %s) is not listed in your account; set to active: false": " -> DEAKTIVIERT: Anzeige [%s] (ID: %s) ist nicht in Ihrem Konto gelistet; auf active: false gesetzt"
+
+  _sync_ad:
     " -> ad [%s] (ID: %s): invalid expiry date from kleinanzeigen.de: %s; keeping the local value": " -> Anzeige [%s] (ID: %s): ungültiges Ablaufdatum von kleinanzeigen.de: %s; der lokale Wert bleibt erhalten"
     " -> UNCHANGED: ad [%s] (ID: %s)": " -> UNVERÄNDERT: Anzeige [%s] (ID: %s)"
-    " -> FAILED: could not save ad [%s]: %s": " -> FEHLER: Anzeige [%s] konnte nicht gespeichert werden: %s"
     " -> UPDATED: ad [%s] (ID: %s): state %s -> %s, expires %s -> %s": " -> AKTUALISIERT: Anzeige [%s] (ID: %s): Status %s -> %s, Ablaufdatum %s -> %s"
 
   sync_ad_status:
@@ -664,7 +671,7 @@ kleinanzeigen_bot/status_sync.py:
     "Online ad %s ('%s') has no local ad file.": "Online-Anzeige %s ('%s') hat keine lokale Anzeigendatei."
     "Use 'download --ads=new' to download online ads that have no local ad file.": "Mit 'download --ads=new' werden Online-Anzeigen ohne lokale Anzeigendatei heruntergeladen."
     "############################################": "############################################"
-    "DONE: Checked %s: %s updated, %s unchanged, %s not found online, %s failed": "FERTIG: %s geprüft: %s aktualisiert, %s unverändert, %s online nicht gefunden, %s fehlgeschlagen"
+    "DONE: Checked %s: %s updated, %s unchanged, %s not found online, %s disabled, %s failed": "FERTIG: %s geprüft: %s aktualisiert, %s unverändert, %s online nicht gefunden, %s deaktiviert, %s fehlgeschlagen"
     "ad": "Anzeige"
     "Failed to save %s": "Speichern fehlgeschlagen für %s"
 

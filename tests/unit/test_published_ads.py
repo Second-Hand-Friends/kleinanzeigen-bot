@@ -362,6 +362,32 @@ class TestJSONPagination:
         if result[0]["id"] != 10:
             pytest.fail(f"Expected ad id 10, got {result[0]['id']}")
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("paging", [{"pageNum": 1, "last": 2, "next": 2}, {"pageNum": 1, "last": 2}, {"pageNum": 1, "next": 2}])
+    async def test_fetch_published_ads_strict_raises_on_empty_page_before_the_last(self, bot:KleinanzeigenBot, paging:dict[str, int]) -> None:
+        response = {"content": json.dumps({"ads": [], "paging": paging})}
+        with patch.object(bot, "web_request", new_callable = AsyncMock, return_value = response):
+            assert await published_ads.fetch_published_ads(web = bot, root_url = bot.root_url) == []
+            with pytest.raises(PublishedAdsFetchIncompleteError, match = "No ads found on page 1"):
+                await published_ads.fetch_published_ads(web = bot, root_url = bot.root_url, strict = True)
+
+    @pytest.mark.asyncio
+    async def test_fetch_published_ads_strict_raises_on_missing_ads_field(self, bot:KleinanzeigenBot) -> None:
+        """A renamed or missing field must not look like an empty account."""
+        response = {"content": json.dumps({"paging": {"pageNum": 1, "last": 1}})}
+        with (
+            patch.object(bot, "web_request", new_callable = AsyncMock, return_value = response),
+            pytest.raises(PublishedAdsFetchIncompleteError, match = "Unexpected 'ads' type on page 1"),
+        ):
+            await published_ads.fetch_published_ads(web = bot, root_url = bot.root_url, strict = True)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("paging", [{"pageNum": 1, "last": 1}, {"pageNum": 1, "last": 0}, {"pageNum": 1}])
+    async def test_fetch_published_ads_strict_accepts_an_empty_account(self, bot:KleinanzeigenBot, paging:dict[str, int]) -> None:
+        response = {"content": json.dumps({"ads": [], "paging": paging})}
+        with patch.object(bot, "web_request", new_callable = AsyncMock, return_value = response):
+            assert await published_ads.fetch_published_ads(web = bot, root_url = bot.root_url, strict = True) == []
+
     def test_ad_matches_id(self) -> None:
         """Shared helper for safe API-ID comparison, used by publish/update/extend/delete."""
         # Matching int to int

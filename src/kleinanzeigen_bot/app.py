@@ -63,6 +63,7 @@ class KleinanzeigenBot(WebScrapingMixin):  # noqa: PLR0904
         self.ads_selector = "due"
         self._ads_selector_explicit:bool = False
         self.keep_old_ads = False
+        self.disable_missing = False
 
         # Ensure the attribute always exists on the bot object so that
         # capture_login_detection_diagnostics_if_enabled can read/write it
@@ -96,6 +97,7 @@ class KleinanzeigenBot(WebScrapingMixin):  # noqa: PLR0904
         self.ads_selector = parsed.ads_selector
         self._ads_selector_explicit = parsed.ads_selector_explicit
         self.keep_old_ads = parsed.keep_old_ads
+        self.disable_missing = parsed.disable_missing
         self._category_arg = parsed.category_arg
         self._preserve_local_settings = parsed.preserve_local_settings
         self._config_arg = parsed.config_arg
@@ -344,11 +346,12 @@ class KleinanzeigenBot(WebScrapingMixin):  # noqa: PLR0904
             return
 
         await self._open_logged_in_browser()
-        # Strict: an incomplete online list would wrongly report ads as "not found online".
+        # Strict: an incomplete online list would wrongly report (or disable) ads as "not found online".
         online_ads = await published_ads.fetch_published_ads(self, self.root_url, strict = True)
         status_sync.sync_ad_status(
             ads, online_ads,
             report_online_ads_without_local_file = self.ads_selector == "all",
+            disable_missing = self.disable_missing,
         )
 
     async def _handle_publish(self) -> None:
