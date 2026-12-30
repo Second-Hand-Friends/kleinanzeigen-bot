@@ -172,7 +172,7 @@ def test_cli_subcommands_no_config(subcommand:str, tmp_path:Path) -> None:
     if subcommand in {"--help", "help"}:
         assert "usage" in out or "help" in out, f"Expected help text in CLI output.\n{out}"
     elif subcommand == "version":
-        assert re.match(r"^\s*\d{4}\+\w+", result.stdout.strip()), f"Output does not look like a version string: {result.stdout}"
+        assert re.match(r"^\d{4}\.\d{2}\.\d{2}\.\d{4}\+[0-9a-f]+$", result.stdout.strip()), f"Output does not look like a version string: {result.stdout}"
     elif subcommand == "diagnose":
         assert "browser connection diagnostics" in out or "browser-verbindungsdiagnose" in out, f"Expected diagnostic output.\n{out}"
 

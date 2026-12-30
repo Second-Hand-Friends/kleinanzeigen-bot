@@ -163,6 +163,32 @@ login:
         assert test_bot.config.login.username == "test"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(("config_text", "expected_channel"), [
+        (None, "latest"),
+        ("", "latest"),
+        ("update_check:\n", "latest"),
+        ("update_check:\n  channel: preview\n", "preview"),
+        ("update_check:\n  enabled: false\n  channel: preview\n", "preview"),
+    ])
+    async def test_update_check_uses_the_configured_channel(
+        self, test_bot:KleinanzeigenBot, tmp_path:Path, config_text:str | None, expected_channel:str,
+    ) -> None:
+        """update-check follows the configured channel, runs even if the startup check is disabled, and creates no files."""
+        config_path = tmp_path / "config.yaml"
+        if config_text is not None:
+            config_path.write_text(config_text, encoding = "utf-8")
+        files_before = os.listdir(tmp_path)
+
+        with patch("kleinanzeigen_bot.update_checker.UpdateChecker") as checker_mock:
+            await test_bot.run(["script.py", "update-check", "--config", str(config_path), "--workspace-mode", "portable"])
+
+        config = checker_mock.call_args.args[0]
+        assert config.update_check.channel == expected_channel
+        assert config.update_check.enabled is True
+        checker_mock.return_value.check_for_updates.assert_called_once_with(skip_interval_check = True)
+        assert os.listdir(tmp_path) == files_before
+
+    @pytest.mark.asyncio
     async def test_run_update_does_not_instantiate_update_checker(  # pylint: disable=unused-argument
         self, test_bot:KleinanzeigenBot, mock_config_setup:None,
     ) -> None:

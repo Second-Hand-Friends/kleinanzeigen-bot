@@ -20,6 +20,7 @@ from .model.config_model import Config  # noqa: TC001 — used at runtime, confi
 from .published_ads import PublishedAd
 from .utils import color as _color
 from .utils import diagnostics as _diagnostics
+from .utils import dicts as _dicts
 from .utils import loggers as _loggers
 from .utils import misc as _misc
 from .utils import xdg_paths as _xdg_paths
@@ -240,9 +241,11 @@ class KleinanzeigenBot(WebScrapingMixin):  # noqa: PLR0904
         LOG.info("############################################")
 
     def _handle_update_check(self) -> None:
-        # update-check uses sensible defaults and needs no config files,
-        # no file logging, and no browser setup — skip bootstrap entirely.
+        # update-check needs no config file, no file logging, and no browser setup — skip bootstrap entirely.
+        # Only the channel is taken from an existing config: `enabled` is about the check on startup.
         self.config = Config()
+        update_check = (_dicts.load_dict_if_exists(self.config_file_path) or {}).get("update_check") or {}
+        self.config.update_check.channel = update_check.get("channel", self.config.update_check.channel)
         checker = _update_checker.UpdateChecker(self.config, self._update_check_state_path)
         checker.check_for_updates(skip_interval_check = True)
 

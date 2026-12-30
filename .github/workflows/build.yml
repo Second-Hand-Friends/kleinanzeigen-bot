@@ -685,6 +685,7 @@ jobs:
         RELEASE_NAME: ${{ steps.release.outputs.name }}
 
       # https://cli.github.com/manual/gh_release_create
+      # The bot's update check compares itself with this release: --target must stay the full commit hash.
       run: |
         GH_DEBUG=1 gh release create "$RELEASE_NAME" \
           --title "$RELEASE_NAME" \
