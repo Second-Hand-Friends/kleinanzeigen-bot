@@ -231,6 +231,16 @@ Also check `browser.arguments`: a `--user-data-dir=...` argument wins over `brow
 
 **While the block page is shown:** do not keep retrying. Kleinanzeigen blocks the IP range temporarily and asks you to try again later, so repeated login attempts do not help — wait for the block to expire.
 
+### Issue: Chrome asks to "Access other apps and services on this device"
+
+This request comes from the website, not from the bot. The bot blocks it in browser profiles that it creates. In an existing profile, Chrome keeps asking if `use_private_window` is `true`, because the answer is lost when the window closes.
+
+To block it permanently in an existing profile:
+
+1. Set `use_private_window: false` in the `browser` section of your `config.yaml`.
+2. Run the bot and click "Block" when Chrome asks.
+3. Set `use_private_window` back to `true` if you want. The block also applies to private windows.
+
 ## Common Issues and Solutions
 
 ### Issue 1: "Failed to connect to browser" with "root" error

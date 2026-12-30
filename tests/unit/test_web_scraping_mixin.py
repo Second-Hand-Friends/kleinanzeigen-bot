@@ -163,6 +163,7 @@ def test_write_initial_prefs(tmp_path:Path) -> None:
     assert prefs["google"]["services"]["consented_to_sync"] is False
     assert prefs["profile"]["password_manager_enabled"] is False
     assert prefs["profile"]["default_content_setting_values"]["notifications"] == 2
+    assert prefs["profile"]["default_content_setting_values"]["loopback_network"] == 2
     assert prefs["signin"]["allowed"] is False
     assert "www.kleinanzeigen.de" in prefs["translate_site_blacklist"]
     assert prefs["devtools"]["preferences"]["currentDockState"] == '"bottom"'

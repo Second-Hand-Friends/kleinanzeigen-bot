@@ -137,6 +137,7 @@ def _write_initial_prefs(prefs_file:str) -> None:
                     "default_content_setting_values": {
                         "popups": 0,
                         "notifications": 2,  # 1 = allow, 2 = block browser notifications
+                        "loopback_network": 2,  # block "Access other apps and services on this device"
                     },
                     "password_manager_enabled": False,
                 },
