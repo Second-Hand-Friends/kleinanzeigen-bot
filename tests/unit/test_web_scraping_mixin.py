@@ -163,6 +163,7 @@ def test_write_initial_prefs(tmp_path:Path) -> None:
     assert prefs["google"]["services"]["consented_to_sync"] is False
     assert prefs["profile"]["password_manager_enabled"] is False
     assert prefs["profile"]["default_content_setting_values"]["notifications"] == 2
+    assert prefs["profile"]["default_content_setting_values"]["loopback_network"] == 2
     assert prefs["signin"]["allowed"] is False
     assert "www.kleinanzeigen.de" in prefs["translate_site_blacklist"]
     assert prefs["devtools"]["preferences"]["currentDockState"] == '"bottom"'
@@ -3485,6 +3486,36 @@ class TestWebScrapingMixinProfileHandling:
         scraper.browser_config.user_data_dir = str(tmp_path / "test-profile")
         scraper.browser_config.profile_name = "TestProfile"
         return scraper
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("profile_name", "arguments", "expected_profile"),
+        [
+            (None, [], "Default"),
+            ("Configured", [], "Configured"),
+            (None, ["--profile-directory=Profile 1"], "Profile 1"),
+            ("Configured", ["--profile-directory=Profile 1"], "Profile 1"),
+        ],
+    )
+    async def test_initial_prefs_are_written_to_the_profile_chrome_uses(
+        self, tmp_path:Path, profile_name:str | None, arguments:list[str], expected_profile:str
+    ) -> None:
+        """Initial preferences must go to the profile selected by config or browser arguments."""
+        scraper = WebScrapingMixin()
+        scraper.browser_config.user_data_dir = str(tmp_path)
+        scraper.browser_config.profile_name = profile_name
+        scraper.browser_config.arguments = arguments
+        scraper.browser_config.binary_location = __file__  # any existing file, the browser is not started
+
+        with (
+            patch.object(scraper, "_validate_chrome_version_configuration", new_callable = AsyncMock),
+            patch("kleinanzeigen_bot.utils.web_scraping_mixin._build_nodriver_config", return_value = MagicMock(user_data_dir = str(tmp_path))),
+            patch.object(nodriver, "start", AsyncMock()),
+        ):
+            await scraper.create_browser_session()
+
+        prefs_files = await asyncio.to_thread(lambda: list(tmp_path.glob("*/Preferences")))
+        assert [path.parent.name for path in prefs_files] == [expected_profile]
 
     def test_profile_directory_creation_with_user_data_dir(self, scraper_with_profile_config:WebScrapingMixin, tmp_path:Path) -> None:
         """Test profile directory creation when user_data_dir is configured."""
