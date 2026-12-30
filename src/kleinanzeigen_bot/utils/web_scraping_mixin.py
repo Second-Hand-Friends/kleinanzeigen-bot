@@ -9,7 +9,7 @@ from typing import Any, Final, cast, overload
 from urllib.parse import urlparse
 
 import nodriver, psutil  # isort: skip
-from nodriver.cdp import browser as cdp_browser, dom as cdp_dom, input_ as cdp_input, runtime as cdp_runtime  # isort: skip
+from nodriver.cdp import browser as cdp_browser, dom as cdp_dom, input_ as cdp_input, page as cdp_page, runtime as cdp_runtime  # isort: skip
 from typing import TYPE_CHECKING, TypeGuard
 
 from nodriver.core.browser import Browser
@@ -63,6 +63,17 @@ MIN_VIEWPORT_WIDTH:Final[int] = 768
 # The desktop header is a fixed 970px wide, so below this it overflows the viewport.
 # Only used to suggest a comfortable window size, not to warn.
 RECOMMENDED_VIEWPORT_WIDTH:Final[int] = 1024
+
+
+async def _confirm_leaving_page(event:cdp_page.JavascriptDialogOpening, tab:Page) -> None:
+    """Confirm the "Leave site?" dialog of an edited form, which otherwise blocks this and every following navigation."""
+    if event.type_ != cdp_page.DialogType.BEFOREUNLOAD:
+        return
+    try:
+        await tab.send(cdp_page.handle_java_script_dialog(accept = True))
+    except ProtocolException as ex:
+        # Expected when the user was faster, or when an older session of the same tab reported the dialog too.
+        LOG.debug("Dialog is already closed: %s", ex)
 
 
 def _resolve_user_data_dir_paths(arg_value:str, config_value:str) -> tuple[Any, Any]:
@@ -1684,6 +1695,9 @@ class WebScrapingMixin:  # noqa: PLR0904
         navigation_timeout = asyncio.timeout_at(page_deadline)
         try:
             async with navigation_timeout:
+                tab = self.browser.main_tab  # the tab that browser.get() navigates
+                tab.add_handler(cdp_page.JavascriptDialogOpening, _confirm_leaving_page)
+                await tab.send(cdp_page.enable())  # needed each time, because browser.get() attaches a new session
                 self.page = await self.browser.get(url = url, new_tab = False, new_window = False)
         except TimeoutError:
             if not navigation_timeout.expired():

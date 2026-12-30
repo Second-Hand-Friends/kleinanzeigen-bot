@@ -9,6 +9,7 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from nodriver.core.tab import Tab as Page
 
 from kleinanzeigen_bot.model.config_model import Config, HumanizationConfig
 from kleinanzeigen_bot.utils.web_scraping_mixin import (
@@ -697,7 +698,7 @@ async def test_resize_viewport_after_open_treats_resize_failure_as_nonfatal() ->
 async def test_web_open_triggers_resize_after_open() -> None:
     scraper = make_scraper()
     page = SimpleNamespace(url = "https://www.kleinanzeigen.de/")
-    scraper.browser = cast(Any, SimpleNamespace(get = AsyncMock(return_value = page)))
+    scraper.browser = cast(Any, SimpleNamespace(get = AsyncMock(return_value = page), main_tab = AsyncMock(spec = Page)))
 
     async def resize() -> None:
         pass
