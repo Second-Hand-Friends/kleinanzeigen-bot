@@ -237,9 +237,11 @@ This request comes from the website, not from the bot. The bot blocks it in brow
 
 To block it permanently in an existing profile:
 
-1. Set `use_private_window: false` in the `browser` section of your `config.yaml`.
+1. Set `use_private_window: false` in the `browser` section of your `config.yaml`. Remove `--incognito` and `--headless` from `browser.arguments` if they are there.
 2. Run the bot and click "Block" when Chrome asks.
 3. Set `use_private_window` back to `true` if you want. The block also applies to private windows.
+
+If the bot connects to a browser that you started yourself (`--remote-debugging-port` in `browser.arguments`), these settings do not change that browser. Start it with a visible, non-private window and click "Block" there.
 
 ## Common Issues and Solutions
 
