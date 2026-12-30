@@ -8,10 +8,12 @@ import json
 import logging
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from typing import TYPE_CHECKING, Any, cast
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 import requests
+
+import version
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -21,7 +23,17 @@ if TYPE_CHECKING:
 from kleinanzeigen_bot.model import update_check_state as update_check_state_module
 from kleinanzeigen_bot.model.config_model import Config
 from kleinanzeigen_bot.model.update_check_state import UpdateCheckState
-from kleinanzeigen_bot.update_checker import UpdateChecker
+from kleinanzeigen_bot.update_checker import UpdateChecker, parse_version
+
+# the parts of a GitHub release response that the update checker uses
+RELEASE:dict[str, Any] = {
+    "tag_name": "latest",
+    "target_commitish": "206e89fb87cee16f3bbb7e45f78527dc1c69093e",
+    "created_at": "2026-12-27T10:23:37Z",
+    "prerelease": False,
+    "draft": False,
+    "body": "What is new",
+}
 
 
 def _freeze_update_state_datetime(monkeypatch:pytest.MonkeyPatch, fixed_now:datetime) -> None:
@@ -52,6 +64,11 @@ def state_file(tmp_path:Path) -> Path:
     return tmp_path / "update_check_state.json"
 
 
+@pytest.fixture
+def checker(config:Config, state_file:Path) -> UpdateChecker:
+    return UpdateChecker(config, state_file)
+
+
 class TestUpdateChecker:
     """Tests for the update checker functionality."""
 
@@ -60,55 +77,80 @@ class TestUpdateChecker:
         checker = UpdateChecker(config, state_file)
         assert checker.get_local_version() is not None
 
-    def test_get_commit_hash(self, config:Config, state_file:Path) -> None:
-        """Test that the commit hash is correctly extracted from the version string."""
-        checker = UpdateChecker(config, state_file)
-        assert checker._get_commit_hash("2025+fb00f11") == "fb00f11"
-        assert checker._get_commit_hash("2025") is None
+    @pytest.mark.parametrize("channel", ["latest", "preview"])
+    @pytest.mark.parametrize(("local_version", "expected"), [
+        ("2026.12.27.1023+206e89f", "You are on the latest version: 2026.12.27.1023+206e89f (channel: {channel})"),
+        # the commit decides, also if GitHub should ever report another date
+        ("2026.12.01.0000+206e89f", "You are on the latest version: 2026.12.01.0000+206e89f (channel: {channel})"),
+        ("2026.12.27.1022+5adad81", "A new version is available: 2026.12.27.1023+206e89f (current: 2026.12.27.1022+5adad81, channel: {channel})"),
+        ("2026.12.30.0822+b7353b5", "Your version 2026.12.30.0822+b7353b5 is not older than the release in channel '{channel}': 2026.12.27.1023+206e89f."),
+        # same minute, other commit: the order is unknown, so do not announce an update
+        ("2026.12.27.1023+b7353b5", "Your version 2026.12.27.1023+b7353b5 is not older than the release in channel '{channel}': 2026.12.27.1023+206e89f."),
+    ])
+    def test_compares_versions_with_a_single_request(
+        self, checker:UpdateChecker, mocker:MockerFixture, caplog:pytest.LogCaptureFixture, channel:str, local_version:str, expected:str,
+    ) -> None:
+        """The release response alone tells whether the local version is current, older or newer (#1462)."""
+        checker.config.update_check.channel = cast(Any, channel)
+        checker.config.timeouts.multiplier = 1.5
+        release = {**RELEASE, "prerelease": channel == "preview"}
+        stable = {**RELEASE, "target_commitish": "f" * 40}
+        mocker.patch.object(UpdateChecker, "get_local_version", return_value = local_version)
+        get_mock = mocker.patch("requests.get", return_value = mocker.Mock(json = lambda: [stable, release] if channel == "preview" else release))
 
-    def test_resolve_commitish(self, config:Config, state_file:Path) -> None:
-        """Test that a commit-ish is resolved to a full hash and date."""
-        checker = UpdateChecker(config, state_file)
-        with patch("requests.get", return_value = MagicMock(json = lambda: {"sha": "e7a3d46", "commit": {"author": {"date": "2025-05-18T00:00:00Z"}}})):
-            commit_hash, commit_date = checker._resolve_commitish("latest")
-            assert commit_hash == "e7a3d46"
-            assert commit_date == datetime(2025, 5, 18, tzinfo = UTC)
+        with caplog.at_level("INFO", logger = "kleinanzeigen_bot.update_checker"):
+            checker.check_for_updates()
 
-    def test_request_timeout_uses_config(self, config:Config, state_file:Path, mocker:MockerFixture) -> None:
-        """Ensure HTTP calls honor the timeout configuration."""
-        config.timeouts.multiplier = 1.5
-        checker = UpdateChecker(config, state_file)
-        mock_response = MagicMock(json = lambda: {"sha": "abc", "commit": {"author": {"date": "2025-05-18T00:00:00Z"}}})
-        mock_get = mocker.patch("requests.get", return_value = mock_response)
+        assert expected.format(channel = channel) in caplog.text
+        assert ("Release notes:\nWhat is new" in caplog.text) == expected.startswith("A new version")
+        get_mock.assert_called_once()
+        assert get_mock.call_args.kwargs["timeout"] == checker.config.timeouts.effective("update_check")
 
-        checker._resolve_commitish("latest")
+    def test_reads_the_version_of_the_build(self, monkeypatch:pytest.MonkeyPatch, mocker:MockerFixture) -> None:
+        """version.py and the update checker must agree on the version format."""
+        monkeypatch.delenv("GIT_COMMIT_HASH", raising = False)
+        monkeypatch.delenv("GIT_COMMIT_DATE", raising = False)
+        mocker.patch("version.shutil.which", return_value = "git")
+        mocker.patch("version.subprocess.run", return_value = mocker.Mock(stdout = "1767601320+0012345\n"))
 
-        expected_timeout = config.timeouts.effective("update_check")
-        assert mock_get.call_args.kwargs["timeout"] == expected_timeout
+        assert parse_version(version.get_version()) == (datetime(2026, 1, 5, 8, 22, tzinfo = UTC), "0012345")
 
-    def test_resolve_commitish_no_commit(self, config:Config, state_file:Path, mocker:MockerFixture) -> None:
-        """Test resolving a commit-ish when the API returns no commit data."""
-        checker = UpdateChecker(config, state_file)
-        mocker.patch("requests.get", return_value = mocker.Mock(json = lambda: {"sha": "abc"}))
-        commit_hash, commit_date = checker._resolve_commitish("sha")
-        assert commit_hash == "abc"
-        assert commit_date is None
+    @pytest.mark.parametrize("local_version", [None, "unknown", "2026+b7353b5", "2026.12.30.0822", "2026.12.30.0822+"])
+    def test_unreadable_local_version(
+        self, config:Config, state_file:Path, mocker:MockerFixture, caplog:pytest.LogCaptureFixture, local_version:str | None,
+    ) -> None:
+        """Without a commit date and hash there is nothing to compare, so GitHub is not asked."""
+        mocker.patch.object(UpdateChecker, "get_local_version", return_value = local_version)
+        get_mock = mocker.patch("requests.get")
 
-    def test_resolve_commitish_logs_warning_on_exception(self, config:Config, state_file:Path, caplog:pytest.LogCaptureFixture) -> None:
-        """Test resolving a commit-ish logs a warning when the request fails."""
-        caplog.set_level("WARNING", logger = "kleinanzeigen_bot.update_checker")
-        checker = UpdateChecker(config, state_file)
-        with patch("requests.get", side_effect = Exception("boom")):
-            commit_hash, commit_date = checker._resolve_commitish("sha")
+        with caplog.at_level("WARNING", logger = "kleinanzeigen_bot.update_checker"):
+            UpdateChecker(config, state_file).check_for_updates()
 
-        assert commit_hash is None
-        assert commit_date is None
-        assert any("Could not resolve commit 'sha': boom" in r.getMessage() for r in caplog.records)
+        assert "Could not determine local version." in caplog.text
+        get_mock.assert_not_called()
 
-    def test_commits_match_short_hash(self, config:Config, state_file:Path) -> None:
-        """Test that short commit hashes are treated as matching prefixes."""
-        checker = UpdateChecker(config, state_file)
-        assert checker._commits_match("abc1234", "abc1234def5678") is True
+    @pytest.mark.parametrize(("channel", "response", "expected"), [
+        ("latest", {"prerelease": True}, "Latest release from GitHub is a prerelease, but 'latest' channel expects a stable release."),
+        ("latest", {"created_at": "2026-12-27T10:23:37Z"}, "Could not determine the version of the release."),
+        ("latest", {"target_commitish": "206e89f"}, "Could not determine the version of the release."),
+        ("latest", {"target_commitish": "206e89f", "created_at": "yesterday"}, "Could not determine the version of the release."),
+        ("preview", [], "No prerelease found for 'preview' channel."),
+        ("preview", [{"prerelease": False}, {"prerelease": True, "draft": True}], "No prerelease found for 'preview' channel."),
+        ("unknown", {}, "Unknown update channel: unknown"),
+    ])
+    def test_unusable_release(
+        self, checker:UpdateChecker, mocker:MockerFixture, caplog:pytest.LogCaptureFixture, channel:str, response:Any, expected:str,
+    ) -> None:
+        """An unusable release is reported and does not stop the bot."""
+        checker.config.update_check.channel = cast(Any, channel)
+        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2026.12.30.0822+b7353b5")
+        get_mock = mocker.patch("requests.get", return_value = mocker.Mock(json = lambda: response))
+
+        with caplog.at_level("WARNING", logger = "kleinanzeigen_bot.update_checker"):
+            checker.check_for_updates()
+
+        assert expected in caplog.text
+        assert get_mock.call_count == (0 if channel == "unknown" else 1)
 
     def test_check_for_updates_disabled(self, config:Config, state_file:Path) -> None:
         """Test that the update checker does not check for updates if disabled."""
@@ -118,184 +160,25 @@ class TestUpdateChecker:
             checker.check_for_updates()
             mock_get.assert_not_called()
 
-    def test_check_for_updates_logs_missing_local_version(self, config:Config, state_file:Path, caplog:pytest.LogCaptureFixture) -> None:
-        """Test that the update checker logs a warning when the local version is missing."""
-        caplog.set_level("WARNING", logger = "kleinanzeigen_bot.update_checker")
-        checker = UpdateChecker(config, state_file)
-        with patch.object(UpdateCheckState, "should_check", return_value = True), patch.object(UpdateChecker, "get_local_version", return_value = None):
-            checker.check_for_updates()
-
-        assert any("Could not determine local version." in r.getMessage() for r in caplog.records)
-
     def test_check_for_updates_api_error(self, config:Config, state_file:Path) -> None:
         """Test that the update checker handles API errors gracefully."""
         checker = UpdateChecker(config, state_file)
         with patch("requests.get", side_effect = Exception("API Error")):
             checker.check_for_updates()  # Should not raise exception
 
-    def test_check_for_updates_latest_prerelease_warning(
-        self, config:Config, state_file:Path, mocker:MockerFixture, caplog:pytest.LogCaptureFixture
-    ) -> None:
-        """Test that the update checker warns when latest points to a prerelease."""
-        caplog.set_level("WARNING", logger = "kleinanzeigen_bot.update_checker")
-        mocker.patch.object(UpdateCheckState, "should_check", return_value = True)
-        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2025+fb00f11")
-        mocker.patch.object(UpdateChecker, "_get_commit_hash", return_value = "fb00f11")
-        mocker.patch.object(requests, "get", return_value = mocker.Mock(json = lambda: {"tag_name": "latest", "prerelease": True}))
-
-        checker = UpdateChecker(config, state_file)
-        checker.check_for_updates()
-
-        expected = "Latest release from GitHub is a prerelease, but 'latest' channel expects a stable release."
-        assert any(expected in r.getMessage() for r in caplog.records)
-
-    def test_check_for_updates_ahead(self, config:Config, state_file:Path, mocker:MockerFixture, caplog:pytest.LogCaptureFixture) -> None:
-        """Test that the update checker correctly identifies when the local version is ahead of the latest release."""
-        caplog.set_level("INFO", logger = "kleinanzeigen_bot.update_checker")
-        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2025+fb00f11")
-        mocker.patch.object(UpdateChecker, "_get_commit_hash", return_value = "fb00f11")
-        mocker.patch.object(
-            UpdateChecker,
-            "_resolve_commitish",
-            side_effect = [("fb00f11", datetime(2025, 5, 18, tzinfo = UTC)), ("e7a3d46", datetime(2025, 5, 16, tzinfo = UTC))],
-        )
-        mocker.patch.object(requests, "get", return_value = mocker.Mock(json = lambda: {"tag_name": "latest", "prerelease": False}))
-        mocker.patch.object(UpdateCheckState, "should_check", return_value = True)
-
-        checker = UpdateChecker(config, state_file)
-        checker.check_for_updates()
-
-        msgs = [r.getMessage() for r in caplog.records if r.levelno >= logging.INFO]
-        assert any("different commit" in m and "channel 'latest'" in m for m in msgs)
-
-    def test_check_for_updates_preview(self, config:Config, state_file:Path, mocker:MockerFixture, caplog:pytest.LogCaptureFixture) -> None:
-        """Test that the update checker correctly handles preview releases."""
-        caplog.set_level("INFO", logger = "kleinanzeigen_bot.update_checker")
-        config.update_check.channel = "preview"
-        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2025+fb00f11")
-        mocker.patch.object(UpdateChecker, "_get_commit_hash", return_value = "fb00f11")
-        mocker.patch.object(
-            UpdateChecker,
-            "_resolve_commitish",
-            side_effect = [("fb00f11", datetime(2025, 5, 18, tzinfo = UTC)), ("e7a3d46", datetime(2025, 5, 16, tzinfo = UTC))],
-        )
-        mocker.patch.object(requests, "get", return_value = mocker.Mock(json = lambda: [{"tag_name": "preview", "prerelease": True, "draft": False}]))
-        mocker.patch.object(UpdateCheckState, "should_check", return_value = True)
-
-        checker = UpdateChecker(config, state_file)
-        checker.check_for_updates()
-
-        msgs = [r.getMessage() for r in caplog.records if r.levelno >= logging.INFO]
-        assert any("different commit" in m and "channel 'preview'" in m for m in msgs)
-
-    def test_check_for_updates_preview_missing_prerelease(
-        self, config:Config, state_file:Path, mocker:MockerFixture, caplog:pytest.LogCaptureFixture
-    ) -> None:
-        """Test that the update checker warns when no preview prerelease is available."""
-        caplog.set_level("WARNING", logger = "kleinanzeigen_bot.update_checker")
-        config.update_check.channel = "preview"
-        mocker.patch.object(UpdateCheckState, "should_check", return_value = True)
-        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2025+fb00f11")
-        mocker.patch.object(UpdateChecker, "_get_commit_hash", return_value = "fb00f11")
-        mocker.patch.object(requests, "get", return_value = mocker.Mock(json = lambda: [{"tag_name": "v1", "prerelease": False, "draft": False}]))
-
-        checker = UpdateChecker(config, state_file)
-        checker.check_for_updates()
-
-        assert any("No prerelease found for 'preview' channel." in r.getMessage() for r in caplog.records)
-
-    def test_check_for_updates_behind(self, config:Config, state_file:Path, mocker:MockerFixture, caplog:pytest.LogCaptureFixture) -> None:
-        """Test that the update checker correctly identifies when the local version is behind the latest release."""
-        caplog.set_level("INFO", logger = "kleinanzeigen_bot.update_checker")
-        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2025+fb00f11")
-        mocker.patch.object(UpdateChecker, "_get_commit_hash", return_value = "fb00f11")
-        mocker.patch.object(
-            UpdateChecker,
-            "_resolve_commitish",
-            side_effect = [("fb00f11", datetime(2025, 5, 16, tzinfo = UTC)), ("e7a3d46", datetime(2025, 5, 18, tzinfo = UTC))],
-        )
-        mocker.patch.object(requests, "get", return_value = mocker.Mock(json = lambda: {"tag_name": "latest", "prerelease": False}))
-        mocker.patch.object(UpdateCheckState, "should_check", return_value = True)
-
-        checker = UpdateChecker(config, state_file)
-        checker.check_for_updates()
-
-        msgs = [r.getMessage() for r in caplog.records if r.levelno >= logging.INFO]
-        assert any("new version is available" in m and "channel: latest" in m for m in msgs)
-
-    def test_check_for_updates_logs_release_notes(self, config:Config, state_file:Path, mocker:MockerFixture, caplog:pytest.LogCaptureFixture) -> None:
-        """Test that release notes are logged when present."""
-        caplog.set_level("INFO", logger = "kleinanzeigen_bot.update_checker")
-        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2025+fb00f11")
-        mocker.patch.object(UpdateChecker, "_get_commit_hash", return_value = "fb00f11")
-        mocker.patch.object(
-            UpdateChecker,
-            "_resolve_commitish",
-            side_effect = [("fb00f11", datetime(2025, 5, 16, tzinfo = UTC)), ("e7a3d46", datetime(2025, 5, 18, tzinfo = UTC))],
-        )
-        mocker.patch.object(UpdateCheckState, "should_check", return_value = True)
-        mocker.patch.object(
-            requests,
-            "get",
-            return_value = mocker.Mock(
-                json = lambda: {
-                    "tag_name": "latest",
-                    "prerelease": False,
-                    "body": "Release notes here"}))
-
-        checker = UpdateChecker(config, state_file)
-        checker.check_for_updates()
-
-        assert any("Release notes:\nRelease notes here" in r.getMessage() for r in caplog.records)
-
-    def test_check_for_updates_same(self, config:Config, state_file:Path, mocker:MockerFixture, caplog:pytest.LogCaptureFixture) -> None:
-        """Test that the update checker correctly identifies when the local version is the same as the latest release."""
-        caplog.set_level("INFO", logger = "kleinanzeigen_bot.update_checker")
-        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2025+fb00f11")
-        mocker.patch.object(UpdateChecker, "_get_commit_hash", return_value = "fb00f11")
-        mocker.patch.object(
-            UpdateChecker,
-            "_resolve_commitish",
-            side_effect = [("fb00f11", datetime(2025, 5, 18, tzinfo = UTC)), ("fb00f11", datetime(2025, 5, 18, tzinfo = UTC))],
-        )
-        mocker.patch.object(requests, "get", return_value = mocker.Mock(json = lambda: {"tag_name": "latest", "prerelease": False}))
-        mocker.patch.object(UpdateCheckState, "should_check", return_value = True)
-
-        checker = UpdateChecker(config, state_file)
-        checker.check_for_updates()
-
-        msgs = [r.getMessage() for r in caplog.records if r.levelno >= logging.INFO]
-        assert any("on the latest version" in m and "channel latest" in m for m in msgs)
-
-    def test_check_for_updates_unknown_channel(self, config:Config, state_file:Path, mocker:MockerFixture, caplog:pytest.LogCaptureFixture) -> None:
-        """Test that the update checker warns on unknown update channels."""
-        caplog.set_level("WARNING", logger = "kleinanzeigen_bot.update_checker")
-        cast(Any, config.update_check).channel = "unknown"
-        mocker.patch.object(UpdateCheckState, "should_check", return_value = True)
-        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2025+fb00f11")
-        mocker.patch.object(UpdateChecker, "_get_commit_hash", return_value = "fb00f11")
-        mock_get = mocker.patch("requests.get")
-
-        checker = UpdateChecker(config, state_file)
-        checker.check_for_updates()
-
-        mock_get.assert_not_called()
-        assert any("Unknown update channel: unknown" in r.getMessage() for r in caplog.records)
-
-    @pytest.mark.parametrize("failing_path", ["/releases/latest", "/commits/"])
     def test_failed_check_respects_interval_and_logs_response(
-        self, config:Config, state_file:Path, mocker:MockerFixture, caplog:pytest.LogCaptureFixture, failing_path:str,
+        self, config:Config, state_file:Path, mocker:MockerFixture, caplog:pytest.LogCaptureFixture,
     ) -> None:
         """A failed check waits for the interval like a successful one, and its log shows why GitHub refused (#1462)."""
         def get(url:str, **_:Any) -> requests.Response:
             response = requests.Response()
             response.url = url
-            response.status_code = 429 if failing_path in url else 200
-            response._content = b"slow\ndown" if failing_path in url else b'{"tag_name": "latest"}'
+            response.status_code = 429
+            response._content = b"slow\ndown"
             response.headers.update({"Retry-After": "60", "X-RateLimit-Remaining": "0", "Server": "github.com"})
             return response
 
-        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2025+fb00f11")
+        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2026.12.30.0822+b7353b5")
         get_mock = mocker.patch("requests.get", side_effect = get)
 
         with caplog.at_level("WARNING", logger = "kleinanzeigen_bot.update_checker"):
@@ -467,71 +350,6 @@ class TestUpdateChecker:
         state_file.write_text(json.dumps({"last_check": "not-a-date"}), encoding = "utf-8")
         state = UpdateCheckState.load(state_file)
         assert state.last_check is None
-
-    def test_resolve_commitish_no_author(self, config:Config, state_file:Path, mocker:MockerFixture) -> None:
-        """Test resolving a commit-ish when the API returns no author key."""
-        checker = UpdateChecker(config, state_file)
-        mocker.patch("requests.get", return_value = mocker.Mock(json = lambda: {"sha": "abc", "commit": {}}))
-        commit_hash, commit_date = checker._resolve_commitish("sha")
-        assert commit_hash == "abc"
-        assert commit_date is None
-
-    def test_resolve_commitish_no_date(self, config:Config, state_file:Path, mocker:MockerFixture) -> None:
-        """Test resolving a commit-ish when the API returns no date key."""
-        checker = UpdateChecker(config, state_file)
-        mocker.patch("requests.get", return_value = mocker.Mock(json = lambda: {"sha": "abc", "commit": {"author": {}}}))
-        commit_hash, commit_date = checker._resolve_commitish("sha")
-        assert commit_hash == "abc"
-        assert commit_date is None
-
-    def test_resolve_commitish_list_instead_of_dict(self, config:Config, state_file:Path, mocker:MockerFixture) -> None:
-        """Test resolving a commit-ish when the API returns a list instead of dict."""
-        checker = UpdateChecker(config, state_file)
-        mocker.patch("requests.get", return_value = mocker.Mock(json = list))
-        commit_hash, commit_date = checker._resolve_commitish("sha")
-        assert commit_hash is None
-        assert commit_date is None
-
-    def test_check_for_updates_missing_release_commitish(self, config:Config, state_file:Path, mocker:MockerFixture) -> None:
-        """Test check_for_updates handles missing release commit-ish."""
-        checker = UpdateChecker(config, state_file)
-        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2025+fb00f11")
-        mocker.patch.object(UpdateChecker, "_get_commit_hash", return_value = "fb00f11")
-        mocker.patch.object(UpdateCheckState, "should_check", return_value = True)
-        mocker.patch("requests.get", return_value = mocker.Mock(json = lambda: {"prerelease": False}))
-        checker.check_for_updates()  # Should not raise
-
-    def test_check_for_updates_no_releases_empty(self, config:Config, state_file:Path, mocker:MockerFixture) -> None:
-        """Test check_for_updates handles no releases found (API returns empty list)."""
-        config.update_check.channel = "preview"
-        checker = UpdateChecker(config, state_file)
-        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2025+fb00f11")
-        mocker.patch.object(UpdateCheckState, "should_check", return_value = True)
-        mock_get = mocker.patch("requests.get", return_value = mocker.Mock(json = list))
-        checker.check_for_updates()  # Should not raise
-        mock_get.assert_called_once()
-
-    def test_check_for_updates_no_commit_hash_extracted(self, config:Config, state_file:Path, mocker:MockerFixture) -> None:
-        """Test check_for_updates handles no commit hash extracted."""
-        checker = UpdateChecker(config, state_file)
-        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2025")
-        mocker.patch.object(UpdateCheckState, "should_check", return_value = True)
-        mock_get = mocker.patch("requests.get")
-        checker.check_for_updates()  # Should not raise
-        mock_get.assert_not_called()
-
-    def test_check_for_updates_no_commit_dates(self, config:Config, state_file:Path, mocker:MockerFixture, caplog:pytest.LogCaptureFixture) -> None:
-        """Test check_for_updates logs warning if commit dates cannot be determined."""
-        caplog.set_level("WARNING", logger = "kleinanzeigen_bot.update_checker")
-        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2025+fb00f11")
-        mocker.patch.object(UpdateChecker, "_get_commit_hash", return_value = "fb00f11")
-        mocker.patch.object(UpdateChecker, "_resolve_commitish", return_value = (None, None))
-        mocker.patch.object(UpdateCheckState, "should_check", return_value = True)
-        # Patch requests.get to avoid any real HTTP requests
-        mocker.patch("requests.get", return_value = mocker.Mock(json = lambda: {"tag_name": "latest", "prerelease": False}))
-        checker = UpdateChecker(config, state_file)
-        checker.check_for_updates()
-        assert any("Could not determine commit dates for comparison." in r.getMessage() for r in caplog.records)
 
     def test_update_check_state_version_tracking(self, state_file:Path) -> None:
         """Test that version tracking works correctly."""

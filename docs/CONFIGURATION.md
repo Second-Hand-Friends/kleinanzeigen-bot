@@ -395,12 +395,16 @@ update_check:
 - `s`: seconds, `m`: minutes, `h`: hours, `d`: days
 - Examples: `7d` (7 days), `12h` (12 hours), `30d` (30 days)
 - Validation: minimum 1 day, maximum 30 days
-- The interval also applies after a failed check. Run `kleinanzeigen-bot update-check` to check again right away.
+- The interval also applies after a failed check. Run `kleinanzeigen-bot update-check` to check again right away. It uses the configured channel and also works with `enabled: false`.
 
 **Channels:**
 
 - `latest`: Only final releases
 - `preview`: Includes pre-releases
+
+**Versions:**
+
+A version such as `2026.12.30.0822+b7353b5` consists of the date and time (UTC) and the hash of the commit it was built from. `kleinanzeigen-bot version` shows yours.
 
 ### login
 

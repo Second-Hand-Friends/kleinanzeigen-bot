@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import requests
@@ -24,6 +24,8 @@ from kleinanzeigen_bot.model.update_check_state import UpdateCheckState
 
 logger = logging.getLogger(__name__)
 
+_VERSION_DATE_FORMAT = "%Y.%m.%d.%H%M"
+
 
 def _describe_error(ex:Exception) -> str:
     """Return the error text, for HTTP errors with the rate limit headers and the start of the response body."""
@@ -32,6 +34,15 @@ def _describe_error(ex:Exception) -> str:
     details = [f"{name}: {value}" for name, value in ex.response.headers.items() if name.lower().startswith(("retry-after", "x-ratelimit-"))]
     details.append(f"body: {' '.join(ex.response.text.split())[:200]}")
     return f"{ex} ({', '.join(details)})"
+
+
+def parse_version(version:str) -> tuple[datetime, str] | None:
+    """Split a version created by version.py, e.g. 2026.12.30.0822+b7353b5, into commit date and hash."""
+    date, _, commit = version.partition("+")
+    try:
+        return (datetime.strptime(date, _VERSION_DATE_FORMAT).replace(tzinfo = UTC), commit) if commit else None
+    except ValueError:
+        return None
 
 
 class UpdateChecker:
@@ -60,77 +71,11 @@ class UpdateChecker:
         """Return the effective timeout for HTTP calls."""
         return self.config.timeouts.effective("update_check")
 
-    def _get_commit_hash(self, version:str) -> str | None:
-        """Extract the commit hash from a version string.
-
-        Args:
-            version: The version string to extract the commit hash from.
+    def _get_release(self) -> dict[str, Any] | None:
+        """Fetch the applicable release from GitHub.
 
         Returns:
-            The commit hash, or None if it cannot be extracted.
-        """
-        if "+" in version:
-            return version.split("+")[1]
-        return None
-
-    def _resolve_commitish(self, commitish:str) -> tuple[str | None, datetime | None]:
-        """Resolve a commit-ish to a full commit hash and date.
-
-        Args:
-            commitish: The commit hash, tag, or branch.
-
-        Returns:
-            Tuple of (full commit hash, commit date), or (None, None) if it cannot be determined.
-        """
-        try:
-            response = requests.get(
-                f"https://api.github.com/repos/Second-Hand-Friends/kleinanzeigen-bot/commits/{commitish}",
-                timeout = self._request_timeout(),
-            )
-            response.raise_for_status()
-            data = response.json()
-            if not isinstance(data, dict):
-                return None, None
-            commit_date = None
-            if "commit" in data and "author" in data["commit"] and "date" in data["commit"]["author"]:
-                commit_date = datetime.fromisoformat(data["commit"]["author"]["date"].replace("Z", "+00:00"))
-            sha = data.get("sha")
-            commit_hash = str(sha) if sha else None
-            return commit_hash, commit_date
-        except Exception as e:
-            logger.warning("Could not resolve commit '%s': %s", commitish, _describe_error(e))
-            return None, None
-
-    def _get_short_commit_hash(self, commit:str) -> str:
-        """Get the short version of a commit hash.
-
-        Args:
-            commit: The full commit hash.
-
-        Returns:
-            The short commit hash (first 7 characters).
-        """
-        return commit[:7]
-
-    def _commits_match(self, local_commit:str, release_commit:str) -> bool:
-        """Determine whether two commits refer to the same hash.
-
-        This accounts for short vs. full hashes (e.g. 7 chars vs. 40 chars).
-        """
-        local_commit = local_commit.strip()
-        release_commit = release_commit.strip()
-        if local_commit == release_commit:
-            return True
-        if len(local_commit) < len(release_commit) and release_commit.startswith(local_commit):
-            return True
-        return len(release_commit) < len(local_commit) and local_commit.startswith(release_commit)
-
-    def _get_release_and_commitish(self) -> tuple[dict[str, Any], str] | None:
-        """Fetch the applicable release from GitHub and extract its commit-ish.
-
-        Returns:
-            Tuple of (release dict, commit-ish string) on success, or None
-            on any failure (unknown channel, network error, missing commitish).
+            The release, or None on any failure (unknown channel, network error, no matching release).
         """
         # --- Fetch release info from GitHub using correct endpoint per channel ---
         try:
@@ -138,7 +83,7 @@ class UpdateChecker:
                 # Use /releases/latest endpoint for stable releases
                 response = requests.get("https://api.github.com/repos/Second-Hand-Friends/kleinanzeigen-bot/releases/latest", timeout = self._request_timeout())
                 response.raise_for_status()
-                release = response.json()
+                release:dict[str, Any] = response.json()
                 # Defensive: ensure it's not a prerelease
                 if release.get("prerelease", False):
                     logger.warning("Latest release from GitHub is a prerelease, but 'latest' channel expects a stable release.")
@@ -149,7 +94,7 @@ class UpdateChecker:
                 response.raise_for_status()
                 releases = response.json()
                 # Find the most recent prerelease
-                release = next((r for r in releases if r.get("prerelease", False) and not r.get("draft", False)), None)
+                release = next((r for r in releases if r.get("prerelease", False) and not r.get("draft", False)), {})
                 if not release:
                     logger.warning("No prerelease found for 'preview' channel.")
                     return None
@@ -160,15 +105,7 @@ class UpdateChecker:
             logger.warning("Could not get releases: %s", _describe_error(e))
             return None
 
-        # Get release commit-ish (use tag name to avoid branch tip drift)
-        release_commitish = release.get("tag_name")
-        if not release_commitish:
-            release_commitish = release.get("target_commitish")
-        if not release_commitish:
-            logger.warning("Could not determine release commit hash.")
-            return None
-
-        return release, release_commitish
+        return release
 
     def check_for_updates(self, *, skip_interval_check:bool = False) -> None:
         """Check for updates to the bot.
@@ -184,60 +121,41 @@ class UpdateChecker:
             return
 
         local_version = self.get_local_version()
-        if not local_version:
+        local = parse_version(local_version or "")
+        if not local:
             logger.warning("Could not determine local version.")
             return
+        local_date, local_commit = local
 
-        local_commitish = self._get_commit_hash(local_version)
-        if not local_commitish:
-            logger.warning("Could not determine local commit hash.")
-            return
-
-        # Save the time before the requests, so that the interval also applies after a failed check
+        # Save the time before the request, so that the interval also applies after a failed check
         self.state.update_last_check()
         self.state.save(self.state_file)
 
-        # --- Fetch release info from GitHub using correct endpoint per channel ---
-        result = self._get_release_and_commitish()
-        if result is None:
-            return
-        release, release_commitish = result
-
-        # Resolve commit hashes and dates for comparison
-        local_commit, local_commit_date = self._resolve_commitish(local_commitish)
-        release_commit, release_commit_date = self._resolve_commitish(str(release_commitish))
-        if not local_commit or not release_commit or not local_commit_date or not release_commit_date:
-            logger.warning("Could not determine commit dates for comparison.")
+        release = self._get_release()
+        if release is None:
             return
 
-        if self._commits_match(local_commit, release_commit):
-            # If the commit hashes are identical, we are on the latest version. Do not proceed to other checks.
-            logger.info(
-                "You are on the latest version: %s (compared to %s in channel %s)",
-                local_version,
-                self._get_short_commit_hash(release_commit),
-                self.config.update_check.channel,
-            )
-        # All commit dates are in UTC; append ' UTC' to timestamps in logs for clarity.
-        elif local_commit_date < release_commit_date:
-            logger.warning(
-                "A new version is available: %s from %s UTC (current: %s from %s UTC, channel: %s)",
-                self._get_short_commit_hash(release_commit),
-                release_commit_date.strftime("%Y-%m-%d %H:%M:%S"),
-                local_version,
-                local_commit_date.strftime("%Y-%m-%d %H:%M:%S"),
-                self.config.update_check.channel,
-            )
+        # The release response holds everything needed: the commit and, as created_at, the commit date.
+        # Do not query the commits endpoint, GitHub throttles it (#1462).
+        try:
+            release_commit = str(release["target_commitish"])
+            release_date = datetime.fromisoformat(release["created_at"]).replace(second = 0)
+        except (KeyError, TypeError, ValueError):
+            logger.warning("Could not determine the version of the release.")
+            return
+        release_version = f"{release_date.strftime(_VERSION_DATE_FORMAT)}+{release_commit[:7]}"
+        channel = self.config.update_check.channel
+
+        if release_commit.startswith(local_commit):
+            logger.info("You are on the latest version: %s (channel: %s)", local_version, channel)
+        elif local_date < release_date:
+            logger.warning("A new version is available: %s (current: %s, channel: %s)", release_version, local_version, channel)
             if release.get("body"):
                 logger.info("Release notes:\n%s", release["body"])
         else:
             logger.info(
-                "You are on a different commit than the release for channel '%s' (tag: %s). This may mean you are ahead, behind, or on a different branch. "
-                "Local commit: %s (%s UTC), Release commit: %s (%s UTC)",
-                self.config.update_check.channel,
-                release.get("tag_name", "unknown"),
-                self._get_short_commit_hash(local_commit),
-                local_commit_date.strftime("%Y-%m-%d %H:%M:%S"),
-                self._get_short_commit_hash(release_commit),
-                release_commit_date.strftime("%Y-%m-%d %H:%M:%S"),
+                "Your version %s is not older than the release in channel '%s': %s. You may be ahead or on a different branch.",
+                local_version,
+                channel,
+                release_version,
             )
