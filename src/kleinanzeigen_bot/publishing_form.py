@@ -660,7 +660,16 @@ async def set_contact_fields(web:WebScrapingMixin, contact:Contact) -> None:
             raise TimeoutError(_("Failed to set contact zipcode: %s") % contact.zipcode) from ex
 
         if contact.location:
-            await set_contact_location(web, contact.location)
+            try:
+                await set_contact_location(web, contact.location)
+            except TimeoutError as ex:
+                city_element = await web.web_probe(By.ID, "ad-city")
+                if city_element is None or city_element.local_name != "input":
+                    raise
+                # Keystrokes get lost when the zip code field loses focus while typing; the form then never looks up the city.
+                LOG.warning("City was not derived from the zip code, entering the zip code again: %s", ex)
+                await web.web_input(By.ID, "ad-zip-code", str(contact.zipcode))
+                await set_contact_location(web, contact.location)
 
     #############################
     # set contact street

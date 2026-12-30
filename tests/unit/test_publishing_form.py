@@ -7,7 +7,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable, Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -157,6 +157,40 @@ class TestKleinanzeigenBotContactLocationHardening:
             await set_contact_fields(test_bot, ad_cfg.contact)
 
         set_location_mock.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("city_tag", "location_results", "expected_inputs", "raises"),
+        [
+            pytest.param("input", [TimeoutError("stale"), None], 2, False, id = "lookup_not_started_recovers"),
+            pytest.param("input", [TimeoutError("stale"), TimeoutError("stale")], 2, True, id = "retypes_only_once"),
+            pytest.param("button", [TimeoutError("no match")], 1, True, id = "combobox_error_is_not_retried"),
+        ],
+    )
+    async def test_set_contact_fields_retypes_zipcode_when_lookup_did_not_start(
+        self,
+        test_bot:KleinanzeigenBot,
+        base_ad_config:dict[str, Any],
+        city_tag:str,
+        location_results:list[TimeoutError | None],
+        expected_inputs:int,
+        raises:bool,
+    ) -> None:
+        """Lost zip code keystrokes leave the read-only city input in place; typing the zip code again recovers (#1461)."""
+        contact = {"name": "", "street": "", "phone": "", "zipcode": "01723", "location": "Sachsen - Wilsdruff"}
+        ad_cfg = Ad.model_validate(base_ad_config | {"contact": contact})
+        city = MagicMock(spec = Element)
+        city.local_name = city_tag
+
+        with (
+            patch.object(test_bot, "web_input", new_callable = AsyncMock) as web_input_mock,
+            patch.object(test_bot, "web_probe", new_callable = AsyncMock, return_value = city),
+            patch("kleinanzeigen_bot.publishing_form.set_contact_location", new_callable = AsyncMock, side_effect = location_results),
+            pytest.raises(TimeoutError) if raises else nullcontext(),
+        ):
+            await set_contact_fields(test_bot, ad_cfg.contact)
+
+        assert [call.args for call in web_input_mock.await_args_list] == [(By.ID, "ad-zip-code", "01723")] * expected_inputs
 
     @pytest.mark.asyncio
     async def test_set_contact_fields_skips_zipcode_and_location_when_empty(
