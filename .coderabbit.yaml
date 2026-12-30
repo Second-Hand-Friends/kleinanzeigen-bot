@@ -17,7 +17,7 @@ enable_free_tier: true
 reviews:
   profile: "assertive"  # More feedback to catch complexity
   high_level_summary: true
-  review_status: false
+  review_status: true
   commit_status: true
   changed_files_summary: true
   sequence_diagrams: true
@@ -144,7 +144,8 @@ reviews:
   # Auto review configuration
   auto_review:
     enabled: true
-    auto_incremental_review: false
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 0
     drafts: false
     labels: ["!wip", "!draft"]  # Review all PRs except those with wip or draft labels
 
