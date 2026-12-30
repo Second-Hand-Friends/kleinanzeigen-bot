@@ -620,7 +620,11 @@ class WebScrapingMixin:  # noqa: PLR0904
         try:
             # Enhanced profile directory handling
             if cfg.user_data_dir:
-                await self._prepare_browser_profile(cfg.user_data_dir, self.browser_config.profile_name)
+                # Chrome uses the last --profile-directory, so browser.arguments wins over profile_name
+                profile_name = next(
+                    (arg.split("=", maxsplit = 1)[1] for arg in reversed(browser_args) if arg.startswith("--profile-directory=")), None
+                )
+                await self._prepare_browser_profile(cfg.user_data_dir, profile_name)
 
             # load extensions
             await self._add_browser_extensions(cfg)
