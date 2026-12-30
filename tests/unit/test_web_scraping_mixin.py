@@ -103,6 +103,7 @@ def mock_browser() -> AsyncMock:
     """Create a mock Browser object."""
     browser = AsyncMock()
     browser.websocket_url = "ws://localhost:9222"
+    browser.main_tab = AsyncMock(spec = Page)
     return browser
 
 
@@ -497,6 +498,24 @@ class TestWebScrapingErrorHandling:
 
         with pytest.raises(TimeoutError, match = "navigation failed"):
             await web_scraper.web_open("https://example.com", timeout = 1)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("dialog_type", "answered"), [("beforeunload", True), ("confirm", False)])
+    async def test_web_open_confirms_only_leaving_the_page(
+        self, web_scraper:WebScrapingMixin, mock_browser:AsyncMock, dialog_type:str, answered:bool
+    ) -> None:
+        """Other dialogs ask for a decision, so they stay open for the user."""
+        mock_browser.get.return_value = TrulyAwaitableMockPage()
+        await web_scraper.web_open("https://example.com", reload_if_already_open = True)
+        event_type, handler = mock_browser.main_tab.add_handler.call_args.args
+        assert event_type is cdp.page.JavascriptDialogOpening
+
+        # "already closed": the user was faster, which must not surface as an error
+        tab = AsyncMock(spec = Page)
+        tab.send.side_effect = ProtocolException({"message": "No dialog is showing", "code": -32602})
+        await handler(SimpleNamespace(type_ = cdp.page.DialogType(dialog_type)), tab)
+
+        assert tab.send.await_count == int(answered)
 
     @pytest.mark.asyncio
     async def test_web_open_skip_when_url_already_loaded(

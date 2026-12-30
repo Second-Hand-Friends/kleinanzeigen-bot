@@ -235,3 +235,13 @@ async def test_find_associated_button_combobox(fast_web:WebScrapingMixin, show_h
     """The combobox is found by the id the hidden input names, else near the input."""
     await show_html(f"<form>{body}</form>")
     assert await fast_web._find_associated_button_combobox(hidden_input_name = "attributeMap[kind.groesse]") == expected
+
+
+async def test_web_open_leaves_a_page_that_asks_before_leaving(fast_web:WebScrapingMixin, show_html:ShowHtml, blank_site:str) -> None:
+    """#1461: the ad form asks "Leave site?" once it was edited, which blocked every following navigation."""
+    for attempt in range(2):  # a retry leaves the edited form again
+        await show_html('<input id="title">', f"/form{attempt}")
+        await fast_web.web_execute("addEventListener('beforeunload', event => event.preventDefault()); true")
+        await fast_web.web_input(By.ID, "title", "x")  # browsers only ask after user input
+        await fast_web.web_open(f"{blank_site}/next{attempt}", timeout = 2)
+        assert await fast_web.web_execute("location.pathname") == f"/next{attempt}"
