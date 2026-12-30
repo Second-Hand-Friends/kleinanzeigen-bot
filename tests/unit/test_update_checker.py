@@ -282,6 +282,32 @@ class TestUpdateChecker:
         mock_get.assert_not_called()
         assert any("Unknown update channel: unknown" in r.getMessage() for r in caplog.records)
 
+    @pytest.mark.parametrize("failing_path", ["/releases/latest", "/commits/"])
+    def test_failed_check_respects_interval_and_logs_response(
+        self, config:Config, state_file:Path, mocker:MockerFixture, caplog:pytest.LogCaptureFixture, failing_path:str,
+    ) -> None:
+        """A failed check waits for the interval like a successful one, and its log shows why GitHub refused (#1462)."""
+        def get(url:str, **_:Any) -> requests.Response:
+            response = requests.Response()
+            response.url = url
+            response.status_code = 429 if failing_path in url else 200
+            response._content = b"slow\ndown" if failing_path in url else b'{"tag_name": "latest"}'
+            response.headers.update({"Retry-After": "60", "X-RateLimit-Remaining": "0", "Server": "github.com"})
+            return response
+
+        mocker.patch.object(UpdateChecker, "get_local_version", return_value = "2025+fb00f11")
+        get_mock = mocker.patch("requests.get", side_effect = get)
+
+        with caplog.at_level("WARNING", logger = "kleinanzeigen_bot.update_checker"):
+            UpdateChecker(config, state_file).check_for_updates()
+        assert "429" in caplog.text
+        assert "Retry-After: 60, X-RateLimit-Remaining: 0, body: slow down" in caplog.text
+        assert "github.com, " not in caplog.text
+
+        get_mock.reset_mock()
+        UpdateChecker(config, state_file).check_for_updates()
+        get_mock.assert_not_called()
+
     def test_check_for_updates_respects_interval_gate(self, config:Config, state_file:Path, caplog:pytest.LogCaptureFixture) -> None:
         """Ensure the interval guard short-circuits update checks without touching the network."""
         caplog.set_level(logging.WARNING)
