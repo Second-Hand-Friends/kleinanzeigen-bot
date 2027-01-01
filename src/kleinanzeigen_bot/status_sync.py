@@ -238,7 +238,7 @@ def sync_ad_status(
         _sync_ad(entry, matching_ad, result)
 
     if report_online_ads_without_local_file:
-        local_ids = {entry[2].id for entry in ads}
+        local_ids = {ad_id for entry in ads for ad_id in (entry[2].id, *(entry[2].replaced_ids or []))}
         missing_locally = [(ad_id, online_ad) for ad_id, online_ad in online_by_id.items() if ad_id not in local_ids]
         for ad_id, online_ad in missing_locally:
             LOG.info("Online ad %s ('%s') has no local ad file.", ad_id, online_ad.get("title") or "-")

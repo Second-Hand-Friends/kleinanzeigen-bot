@@ -6,7 +6,7 @@
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import ad_drafts, extract, published_ads
+from . import ad_drafts, ad_loading, extract, published_ads
 from . import download_selection as _download_selection
 from .model.ad_model import Ad
 from .model.config_model import DEFAULT_DOWNLOAD_DIR, Config
@@ -141,6 +141,24 @@ async def _fetch_published_ads_by_id(
             LOG.warning("Skipping ad with non-numeric id: %s", published_ad.get("id"))
     LOG.info("Loaded metadata for %s published ads.", len(published_ads_by_id))
     return published_ads_by_id
+
+
+def _without_replaced_ads(
+    ad_extractor:extract.AdExtractor,
+    own_ad_urls:list[str],
+    replaced_ids:set[int],
+) -> list[str]:
+    """Drop earlier versions of republished ads, which would otherwise become separate local ads and be republished."""
+    if not replaced_ids:
+        return own_ad_urls
+    remaining:list[str] = []
+    for ad_url in own_ad_urls:
+        ad_id = ad_extractor.extract_ad_id_from_ad_url(ad_url)
+        if ad_id in replaced_ids:
+            LOG.info("Skipping ad %d: it is an earlier version of a republished ad and will be deleted by 'publish'.", ad_id)
+        else:
+            remaining.append(ad_url)
+    return remaining
 
 
 async def _download_all_ads(
@@ -296,6 +314,7 @@ async def download_ads(
         LOG.info("Scanning ad overview for navigation URLs...")
         own_ad_urls = await ad_extractor.extract_own_ads_urls()
         LOG.info("Found %s.", pluralize("ad URL", len(own_ad_urls)))
+        own_ad_urls = _without_replaced_ads(ad_extractor, own_ad_urls, ad_loading.find_replaced_ids(config_file_path, config.ad_files))
 
         if effective_selector == "all":
             await _download_all_ads(ad_extractor, own_ad_urls, published_ads_by_id)

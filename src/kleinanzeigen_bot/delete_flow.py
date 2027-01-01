@@ -3,6 +3,7 @@
 # SPDX-ArtifactOfProjectHomePage: https://github.com/Second-Hand-Friends/kleinanzeigen-bot/
 """Ad deletion browser workflow."""
 
+from collections.abc import Collection
 from gettext import gettext as _
 from typing import Any, Final, Literal, NamedTuple
 
@@ -54,7 +55,7 @@ async def delete_ads(
     # deleting an ID that belongs to another account (e.g. after moving ads to a new account) makes
     # the server answer with an error that would abort the whole batch.
     needs_title_matching = delete_old_ads_by_title and any(ad_cfg.id is None for _, ad_cfg, _ in ad_cfgs)
-    needs_published_ads = needs_title_matching or any(ad_cfg.id is not None for _, ad_cfg, _ in ad_cfgs)
+    needs_published_ads = needs_title_matching or any(ad_cfg.id is not None or ad_cfg.replaced_ids for _, ad_cfg, _ in ad_cfgs)
     published_ads_fetch_error:published_ads.PublishedAdsFetchIncompleteError | None = None
     published_ads_list:list[PublishedAd] = []
     if needs_published_ads:
@@ -96,6 +97,13 @@ async def delete_ads(
         if result.deleted:
             deleted_count += 1
 
+        # Earlier versions that are still online belong to this ad and must not outlive it.
+        old_ids = [ad_id for ad_id in ad_cfg.replaced_ids or [] if published_ads_fetch_error is not None or ad_id in published_ids]
+        if old_ids:
+            still_online = await _delete_replaced_ids(web, root_url, ad_cfg.title, old_ids)
+            failed_count += len(still_online)
+            save_replaced_ids(ad_file, ad_cfg_orig, still_online)
+
         if result.attempted and after_delete != "NONE":
             if _ad_state.apply_after_delete_policy(ad_cfg, ad_cfg_orig, mode = after_delete):
                 _dicts.save_dict(ad_file, ad_cfg_orig)
@@ -112,6 +120,66 @@ async def delete_ads(
     LOG.info("############################################")
     if failed_count:
         raise AdBatchError(_("Failed to delete %s") % pluralize("ad", failed_count))
+
+
+def save_replaced_ids(ad_file:str, ad_cfg_orig:dict[str, Any], replaced_ids:list[int]) -> None:
+    """Write the earlier ad versions that are still online to the ad file if they changed."""
+    if replaced_ids == (ad_cfg_orig.get("replaced_ids") or []):
+        return
+    if replaced_ids:
+        ad_cfg_orig["replaced_ids"] = replaced_ids
+    else:
+        ad_cfg_orig.pop("replaced_ids", None)
+    try:
+        _dicts.save_dict(ad_file, ad_cfg_orig)
+    except OSError as ex:
+        # Harmless: the next publish run finds the deleted IDs offline and removes them then.
+        LOG.warning("Could not update replaced_ids in [%s]: %s", ad_file, ex)
+
+
+async def _delete_replaced_ids(web:WebScrapingMixin, root_url:str, title:str, ad_ids:Collection[int]) -> list[int]:
+    """Delete earlier versions of an ad and return the IDs whose deletion failed."""
+    failed_ids:list[int] = []
+    for ad_id in ad_ids:
+        try:
+            csrf_token = await _fetch_csrf_token(web, root_url)  # reuses the page if it is still open
+            await _request_delete(web, root_url, csrf_token, ad_id, title)
+        except (AssertionError, ProtocolException, TimeoutError) as ex:
+            LOG.error(" -> FAILED: could not delete ad '%s' (ID: %s): %s", title, ad_id, ex)
+            failed_ids.append(ad_id)
+    return failed_ids
+
+
+async def delete_replaced_ads(
+    web:WebScrapingMixin,
+    root_url:str,
+    ads:list[tuple[str, Ad, dict[str, Any]]],
+    online_ads:list[PublishedAd],
+) -> None:
+    """Delete the earlier versions of republished *ads* whose current version is active by now.
+
+    *online_ads* must be the account's complete list: IDs missing there count as already deleted.
+    Reserved ads are kept. Failures are logged and retried by the next publish run.
+    """
+    LOG.info("Checking earlier versions of %s...", pluralize("ad", ads))
+    for ad_file, ad_cfg, ad_cfg_orig in ads:
+        replacement_active = any(published_ads.ad_matches_id(ad, ad_cfg.id) and ad.get("state") == "active" for ad in online_ads)
+        kept_ids:list[int] = []
+        ids_to_delete:list[int] = []
+        for old_id in ad_cfg.replaced_ids or []:
+            old_ad = next((ad for ad in online_ads if published_ads.ad_matches_id(ad, old_id)), None)
+            if old_ad is None or old_id == ad_cfg.id:
+                continue
+            if not replacement_active:
+                LOG.warning("Keeping old ad %s for '%s': replacement ad %s is not confirmed active.", old_id, ad_cfg.title, ad_cfg.id)
+                kept_ids.append(old_id)
+            elif old_ad.get("state") == "paused":
+                LOG.warning("Keeping old ad %s for '%s': it is reserved.", old_id, ad_cfg.title)
+                kept_ids.append(old_id)
+            else:
+                ids_to_delete.append(old_id)
+        kept_ids += await _delete_replaced_ids(web, root_url, ad_cfg.title, ids_to_delete)
+        save_replaced_ids(ad_file, ad_cfg_orig, kept_ids)
 
 
 async def delete_all_online_ads(web:WebScrapingMixin, root_url:str) -> None:

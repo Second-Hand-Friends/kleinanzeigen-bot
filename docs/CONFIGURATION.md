@@ -282,10 +282,30 @@ publishing:
 
 With `delete_old_ads: AFTER_PUBLISH`, the original is deleted only when a single,
 limited-time inventory lookup confirms the replacement is active. If it is still
-under review or the lookup fails, the original stays online and both IDs are
-logged. The local file already records the replacement ID, so the retained
-original needs manual cleanup after the replacement becomes active; later runs
-do not automatically remove it.
+under review or the lookup fails, the original stays online and its ID is stored
+in the ad file as [`replaced_ids`](AD_CONFIGURATION.md#auto-managed-fields).
+
+Every later `publish` run deletes such originals once their replacement is active,
+whichever ads it publishes. It logs in for this even if no ad is due. Originals that
+are reserved are kept until the reservation ends. `--keep-old` and
+`delete_old_ads: NEVER` skip this cleanup.
+
+`download --ads=new` and `--ads=all` skip these originals, so they do not come back as
+separate local ads. The `delete` command deletes them together with their ad.
+
+If the replacement never becomes active, e.g. because it was rejected, the original stays
+online. Every `publish` run then logs in and prints a warning until the replacement is
+active or you delete the original on the website.
+
+Originals kept by bot versions without `replaced_ids` need one manual cleanup.
+`kleinanzeigen-bot list` shows them as several ads with the same title:
+
+1. Keep the ad whose ID is the `id` in your own ad file.
+2. Delete the other copies on the website. `delete --ads=<id>` only finds ads that have a local file.
+3. Remove the local folders of these copies from the download directory (`downloaded-ads/` by default).
+
+Do steps 2 and 3 before the next bot run. Otherwise `download --ads=new` saves the online
+copies again, or `publish` republishes the local ones.
 
 `package_selection` applies when Kleinanzeigen presents a recognized package-selection
 step, such as the vehicle publishing flow:

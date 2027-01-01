@@ -382,10 +382,10 @@ class AdExtractor(WebScrapingMixin):
     ) -> None:
         """Preserve local-only settings from an existing downloaded ad YAML into ad_cfg.
 
-        No-op unless config.download.preserve_local_settings is enabled and
-        the final directory contains an existing ad YAML.
+        No-op unless the final directory contains an existing ad YAML. Without
+        config.download.preserve_local_settings only replaced_ids is kept.
         """
-        if self.config.download.preserve_local_settings and await files.exists(final_dir):
+        if await files.exists(final_dir):
             existing_yaml_path = final_dir / f"{ad_file_stem}.yaml"
             # Fall back to glob if the rendered stem does not match (e.g. title changed)
             if not await files.exists(existing_yaml_path):
@@ -396,9 +396,10 @@ class AdExtractor(WebScrapingMixin):
                     existing_yaml_path = yaml_candidates[0]
             if await files.exists(existing_yaml_path):
                 try:
-                    existing_data = await asyncio.to_thread(
+                    saved_data = await asyncio.to_thread(
                         dicts.load_dict, str(existing_yaml_path), content_label = f"existing ad {ad_id}"
                     )
+                    existing_data = saved_data if self.config.download.preserve_local_settings else {}
                     # Collect candidate local-only values without mutating ad_cfg yet
                     # to avoid saving partially corrupted state if validation fails.
                     # dicts.load_dict returns ruamel CommentedMap; auto_price_reduction is
@@ -424,6 +425,9 @@ class AdExtractor(WebScrapingMixin):
                     for key in ("online_state", "expires_on"):
                         if existing_data.get(key) is not None:
                             preserved[key] = existing_data[key]
+                    # Not a setting: without it, earlier versions that are still online would never be deleted.
+                    if saved_data.get("replaced_ids") and saved_data.get("id") == ad_id:
+                        preserved["replaced_ids"] = saved_data["replaced_ids"]
 
                     if preserved:
                         # Build a fully validated instance from merged data,

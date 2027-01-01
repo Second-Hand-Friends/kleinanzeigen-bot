@@ -26,6 +26,7 @@ from gettext import gettext as _
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from ruamel.yaml.error import YAMLError
 from wcmatch import glob
 
 from . import download_selection as _download_selection
@@ -70,6 +71,20 @@ def discover_ad_files(
             if not str(ad_file).endswith("ad_fields.yaml"):
                 ad_files[abspath(ad_file, relative_to = data_root_dir)] = ad_file
     return ad_files
+
+
+def find_replaced_ids(config_file_path:str, ad_file_patterns:list[str]) -> set[int]:
+    """Return the IDs of all earlier ad versions (``replaced_ids``) that local ad files still wait to delete.
+
+    Reads the raw files and ignores unusable ones, so that a broken ad file does not prevent downloads.
+    """
+    replaced_ids:set[int] = set()
+    for ad_file in discover_ad_files(config_file_path, ad_file_patterns):
+        try:
+            replaced_ids.update(int(ad_id) for ad_id in _dicts.load_dict(ad_file, "ad").get("replaced_ids") or [])
+        except (OSError, ValueError, TypeError, AttributeError, YAMLError) as ex:
+            LOG.debug("Could not read replaced_ids from [%s]: %s", ad_file, ex)
+    return replaced_ids
 
 
 # --------------------------------------------------------------------------- #

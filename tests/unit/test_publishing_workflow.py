@@ -104,7 +104,7 @@ class TestBatchValidationFailures:
                 "kleinanzeigen_bot.published_ads.fetch_published_ads", new_callable = AsyncMock,
                 return_value = build_published_ads((101, "active"), (102, "active")),
             ),
-            patch("kleinanzeigen_bot.publishing_workflow.publish_ad", new_callable = AsyncMock, side_effect = [failure, 102]) as publish,
+            patch("kleinanzeigen_bot.publishing_workflow.publish_ad", new_callable = AsyncMock, side_effect = [failure, (102, "102.yaml")]) as publish,
             patch.object(test_bot, "_capture_publish_error_diagnostics_if_enabled", new_callable = AsyncMock) as diagnostics,
             patch.object(test_bot, "web_sleep", new_callable = AsyncMock) as sleep,
             patch.object(test_bot, "web_await", new_callable = AsyncMock, return_value = True),
@@ -318,7 +318,7 @@ class TestKleinanzeigenBotPublishAdsBasics:
 
         with (
             patch.object(test_bot, "web_request", new_callable = AsyncMock, side_effect = [initial, replacement]) as web_request_mock,
-            patch("kleinanzeigen_bot.publishing_workflow.publish_ad", new_callable = AsyncMock, return_value = 12345) as publish_ad_mock,
+            patch("kleinanzeigen_bot.publishing_workflow.publish_ad", new_callable = AsyncMock, return_value = (12345, "ad.yaml")) as publish_ad_mock,
             patch.object(test_bot, "web_await", new_callable = AsyncMock, return_value = True) as web_await_mock,
             patch("kleinanzeigen_bot.delete_flow.delete_ad", new_callable = AsyncMock) as delete_ad_mock,
         ):
@@ -395,13 +395,14 @@ class TestKleinanzeigenBotPublishAdsBasics:
             _published_ads:list[dict[str, Any]],
             _mode:AdUpdateStrategy,
             **kwargs:Any,
-        ) -> None:
+        ) -> tuple[int, str]:
             seen_prices.append((candidate_cfg.price, candidate_cfg.price_reduction_count))
             if len(seen_prices) == 1:
                 # Simulate in-memory mutation done by apply_auto_price_reduction before a failed attempt.
                 candidate_cfg.price = 90
                 candidate_cfg.price_reduction_count = 1
                 raise TimeoutError("transient")
+            return 12345, _ad_file
 
         with (
             patch.object(test_bot, "web_request", new_callable = AsyncMock, return_value = ads_response),
@@ -668,7 +669,7 @@ class TestKleinanzeigenBotPublishAdsBasics:
             patch(
                 "kleinanzeigen_bot.publishing_workflow.publish_ad",
                 new_callable = AsyncMock,
-                return_value = 12,
+                return_value = (12, "ad.yaml"),
             ) as publish_mock,
             patch.object(test_bot, "web_await", new_callable = AsyncMock, return_value = True),
             patch("kleinanzeigen_bot.delete_flow.delete_ad", new_callable = AsyncMock),
@@ -744,7 +745,7 @@ class TestKleinanzeigenBotPublishAdsBasics:
                 new_callable = AsyncMock,
                 side_effect = [PublishedAdsFetchIncompleteError("incomplete published-ad fetch"), published_ads],
             ) as fetch_mock,
-            patch("kleinanzeigen_bot.publishing_workflow.publish_ad", new_callable = AsyncMock) as publish_mock,
+            patch("kleinanzeigen_bot.publishing_workflow.publish_ad", new_callable = AsyncMock, return_value = (12345, "ad.yaml")) as publish_mock,
             patch.object(test_bot, "web_await", new_callable = AsyncMock, return_value = True),
             patch("kleinanzeigen_bot.delete_flow.delete_ad", new_callable = AsyncMock) as delete_mock,
         ):
@@ -866,7 +867,7 @@ class TestDisplayCounterProgression:
         with (
             caplog.at_level(logging.INFO),
             patch("kleinanzeigen_bot.published_ads.fetch_published_ads", new_callable = AsyncMock, return_value = published_ads),
-            patch("kleinanzeigen_bot.publishing_workflow.publish_ad", new_callable = AsyncMock) as publish_mock,
+            patch("kleinanzeigen_bot.publishing_workflow.publish_ad", new_callable = AsyncMock, return_value = (12345, "ad.yaml")) as publish_mock,
             patch.object(test_bot, "web_await", new_callable = AsyncMock, return_value = True),
         ):
             await test_bot.publish_ads(ad_cfgs)

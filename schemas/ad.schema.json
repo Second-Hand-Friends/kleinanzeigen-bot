@@ -486,6 +486,22 @@
       "default": null,
       "description": "auto-managed: expiry date of the ad on kleinanzeigen.de as of the last sync-status run (e.g. 2024-12-25)",
       "title": "Expires On"
+    },
+    "replaced_ids": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "auto-managed: IDs of earlier versions of this ad that stay online until the republished ad is active; 'publish' then deletes them, and 'download --ads=new' and '--ads=all' skip them",
+      "title": "Replaced Ids"
     }
   },
   "required": [

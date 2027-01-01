@@ -241,6 +241,9 @@ kleinanzeigen_bot/publishing_workflow.py:
     "Skipping title-based publishes because full published-ad list could not be fetched before publish: %s": "Titelbasierte Veröffentlichungen werden übersprungen, weil die vollständige Liste veröffentlichter Anzeigen vor der Veröffentlichung nicht abgerufen werden konnte: %s"
     "Complete published-ad snapshot unavailable; no-ID publish recovery is disabled: %s": "Vollständiger Stand der veröffentlichten Anzeigen nicht verfügbar; die Wiederherstellung nach Veröffentlichung ohne Anzeigen-ID ist deaktiviert: %s"
 
+  _check_result_and_delete_old_ad:
+    " -> Could not confirm publishing for '%s', but ad may be online": " -> Veröffentlichung für '%s' konnte nicht bestätigt werden, aber Anzeige ist möglicherweise online"
+
   _report_batch_result:
     "Failed to publish %s": "Veröffentlichen von %s fehlgeschlagen"
     "DONE: (Re-)published %s (%s failed)": "FERTIG: %s (erneut) veröffentlicht (%s fehlgeschlagen)"
@@ -260,7 +263,6 @@ kleinanzeigen_bot/publishing_workflow.py:
     "Skipping because ad is reserved": "Überspringen, da Anzeige reserviert ist"
     ? "Skipping '%s' because strict published-ad fetch failed before publish. Retry by re-running the publish after transient API issues have resolved."
     : "'%s' wird übersprungen, weil der strikte Abruf veröffentlichter Anzeigen vor der Veröffentlichung fehlgeschlagen ist. Wiederholen Sie die Veröffentlichung, nachdem vorübergehende API-Probleme behoben sind."
-    " -> Could not confirm publishing for '%s', but ad may be online": " -> Veröffentlichung für '%s' konnte nicht bestätigt werden, aber Anzeige ist möglicherweise online"
     "Attempt %s/%s failed for '%s': %s. Retrying...": "Versuch %s/%s fehlgeschlagen für '%s': %s. Erneuter Versuch..."
     ? "Attempt %s/%s for '%s' reached submit boundary but failed: %s. Not retrying to prevent duplicate listings. Inventory-based ID recovery is disabled for the remaining batch."
     : "Versuch %s/%s für '%s' hat die Submit-Grenze erreicht, ist aber fehlgeschlagen: %s. Kein erneuter Versuch, um doppelte Anzeigen zu vermeiden. Die ID-Wiederherstellung aus dem Anzeigenbestand ist für den restlichen Stapel deaktiviert."
@@ -561,6 +563,18 @@ kleinanzeigen_bot/delete_flow.py:
     "DONE: Deleted %s of %s": "FERTIG: %s von %s gelöscht"
     "Failed to delete %s": "Löschen fehlgeschlagen bei %s"
 
+  save_replaced_ids:
+    "Could not update replaced_ids in [%s]: %s": "replaced_ids in [%s] konnte nicht aktualisiert werden: %s"
+
+  _delete_replaced_ids:
+    " -> FAILED: could not delete ad '%s' (ID: %s): %s": " -> FEHLGESCHLAGEN: Anzeige '%s' (ID: %s) konnte nicht gelöscht werden: %s"
+
+  delete_replaced_ads:
+    "Checking earlier versions of %s...": "Prüfe frühere Versionen von %s..."
+    "ad": "Anzeige"
+    "Keeping old ad %s for '%s': replacement ad %s is not confirmed active.": "Alte Anzeige %s für '%s' bleibt erhalten: Ersatzanzeige %s ist nicht als aktiv bestätigt."
+    "Keeping old ad %s for '%s': it is reserved.": "Alte Anzeige %s für '%s' bleibt erhalten: Sie ist reserviert."
+
   _fetch_csrf_token:
     "Expected CSRF Token not found in HTML content!": "Erwartetes CSRF-Token wurde im HTML-Inhalt nicht gefunden!"
 
@@ -718,6 +732,9 @@ kleinanzeigen_bot/download_flow.py:
     "Fetching ad metadata (status, expiry dates)...": "Lade Anzeigen-Metadaten (Status, Ablaufdaten)..."
     "Loaded metadata for %s published ads.": "Metadaten für %s veröffentlichte Anzeigen geladen."
     "Skipping ad with non-numeric id: %s": "Überspringe Anzeige mit nicht-numerischer ID: %s"
+
+  _without_replaced_ads:
+    "Skipping ad %d: it is an earlier version of a republished ad and will be deleted by 'publish'.": "Überspringe Anzeige %d: Sie ist eine frühere Version einer erneut veröffentlichten Anzeige und wird von 'publish' gelöscht."
 
   _download_all_ads:
     "Starting download of all ads...": "Starte den Download aller Anzeigen..."

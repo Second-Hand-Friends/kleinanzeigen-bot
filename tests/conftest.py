@@ -278,7 +278,9 @@ class SmokeKleinanzeigenBot(KleinanzeigenBot):
     async def login(self) -> None:
         return None
 
-    async def publish_ads(self, ad_cfgs:list[tuple[str, Ad, dict[str, Any]]]) -> None:
+    async def publish_ads(
+        self, ad_cfgs:list[tuple[str, Ad, dict[str, Any]]], replaced_ads:list[tuple[str, Ad, dict[str, Any]]] | None = None,
+    ) -> None:
         return None
 
     def load_ads(self, *, ignore_inactive:bool = True, exclude_ads_with_id:bool = True) -> list[tuple[str, Ad, dict[str, Any]]]:
