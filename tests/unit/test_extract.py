@@ -3809,6 +3809,37 @@ class TestAdExtractorDownload:
         assert (saved_data.get("repost_count") == 5) is preserve_local_settings
 
     @pytest.mark.asyncio
+    async def test_download_ad_keeps_replaced_ids_when_local_settings_are_invalid(
+        self, extractor:extract_module.AdExtractor, tmp_path:Path, caplog:pytest.LogCaptureFixture,
+    ) -> None:
+        """Local settings that no longer fit the online ad are dropped, but the originals must not be orphaned (#1472)."""
+        final_dir = tmp_path / "ad_12345"
+        staging_dir = tmp_path / ".tmp-ad_12345"
+        extractor.download_dir = tmp_path
+        final_dir.mkdir()
+        staging_dir.mkdir()
+        await asyncio.to_thread(dicts.save_dict, str(final_dir / "ad_12345.yaml"), {
+            "id": 12345,
+            "price": 100,
+            "auto_price_reduction": {"enabled": True, "strategy": "FIXED", "amount": 5, "min_price": 80},
+            "repost_count": 5,
+            "replaced_ids": [111],
+        })
+        extractor.config.download.preserve_local_settings = True
+
+        with patch.object(
+            extractor, "_extract_ad_page_info_with_directory_handling", new_callable = AsyncMock,
+            return_value = (_create_test_ad_partial(price = 50), staging_dir, final_dir, "ad_12345"),  # online price is below min_price
+        ):
+            await extractor.download_ad(12345)
+
+        saved_data = await asyncio.to_thread(dicts.load_dict, str(final_dir / "ad_12345.yaml"))
+        assert any("Could not preserve local settings" in message for message in caplog.messages)
+        assert saved_data["price"] == 50
+        assert saved_data.get("repost_count") != 5
+        assert saved_data.get("replaced_ids") == [111]
+
+    @pytest.mark.asyncio
     async def test_download_ad_logs_warning_when_preservation_fails(
         self, extractor:extract_module.AdExtractor, tmp_path:Path, caplog:pytest.LogCaptureFixture
     ) -> None:
