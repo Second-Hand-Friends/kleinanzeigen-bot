@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Final, cast
 
 from nodriver.core.connection import ProtocolException
+from pydantic import TypeAdapter
 
 from kleinanzeigen_bot.model.ad_model import ContactPartial
 
@@ -402,7 +403,7 @@ class AdExtractor(WebScrapingMixin):
                     # Not a setting: without it, earlier versions that are still online would never be deleted.
                     # Kept first, so that settings that no longer fit the online ad cannot discard it.
                     if saved_data.get("replaced_ids") and saved_data.get("id") == ad_id:
-                        ad_cfg.replaced_ids = [int(replaced_id) for replaced_id in saved_data["replaced_ids"]]
+                        ad_cfg.replaced_ids = TypeAdapter(list[int]).validate_python(saved_data["replaced_ids"])
 
                     existing_data = saved_data if self.config.download.preserve_local_settings else {}
                     # Collect candidate local-only values without mutating ad_cfg yet
