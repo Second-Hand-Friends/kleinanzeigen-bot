@@ -424,6 +424,7 @@ repost_count:  # How often the ad has been (re)published; used for automatic pri
 price_reduction_count:  # Auto-managed reduction cycle counter (starts at 0); used with price to recompute effective reduced price
 online_state:  # State of the ad on kleinanzeigen.de as of the last sync-status run (e.g. active, paused = reserved, inactive)
 expires_on:  # Expiry date of the ad on kleinanzeigen.de as of the last sync-status run (e.g. 2024-12-25)
+replaced_ids:  # IDs of earlier versions of this ad that stay online until the republished ad is active
 ```
 
 `price_reduction_count` is maintained by the bot after successful runs and should not be edited manually.
@@ -439,6 +440,11 @@ all images. The field is not part of `content_hash`, and a re-download drops it.
 that run (other commands such as `publish`, `extend` or `reserve` do not update them), so run `sync-status` again to refresh them.
 A re-download keeps them when `download.preserve_local_settings` is enabled (the default); otherwise it drops them.
 Both fields are informational: they are not part of `content_hash`, so updating them never makes an ad count as changed.
+
+`replaced_ids` is written by `publish` when an old ad has to stay online because its replacement is still under review. A later
+`publish` run deletes those ads and removes the field, see [`publishing`](CONFIGURATION.md#publishing). Do not remove it by hand while
+the old ads are online: `download --ads=new` would then save them as separate ads. A re-download always keeps the field, and it is
+not part of `content_hash`.
 
 ## Complete Example
 

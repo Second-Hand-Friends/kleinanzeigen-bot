@@ -370,10 +370,12 @@ class KleinanzeigenBot(WebScrapingMixin):  # noqa: PLR0904
                 sys.exit(2)
             self.ads_selector = "due"
 
-        if ads := self.load_ads():
+        ads = self.load_ads()
+        replaced_ads = self._load_ads_with_replaced_ids(ads)
+        if ads or replaced_ads:
             await self._open_logged_in_browser()
-            await self.publish_ads(ads)
-        else:
+            await self.publish_ads(ads, replaced_ads)
+        if not ads:
             LOG.info("############################################")
             LOG.info("DONE: No new/outdated ads found.")
             LOG.info("############################################")
@@ -535,6 +537,25 @@ class KleinanzeigenBot(WebScrapingMixin):  # noqa: PLR0904
             exclude_ads_with_id = exclude_ads_with_id,
         )
 
+    def _load_ads_with_replaced_ids(self, selected_ads:list[tuple[str, Ad, dict[str, Any]]]) -> list[tuple[str, Ad, dict[str, Any]]]:
+        """Load all ads, due or not, that have earlier versions waiting for deletion.
+
+        Reuses the entries of *selected_ads*, because publishing writes their raw data back to the file.
+        """
+        if self.keep_old_ads or self.config.publishing.delete_old_ads in {None, "NEVER"}:
+            return []
+        selected_by_file = {entry[0]: entry for entry in selected_ads}
+        loaded = ad_loading.load_ad_configs(
+            config_file_path = self.config_file_path,
+            ad_file_patterns = self.config.ad_files,
+            ad_defaults = self.config.ad_defaults,
+        )
+        return [
+            selected_by_file.get(ad_file, (ad_file, ad_cfg, ad_cfg_orig))
+            for ad_file, _ad_file_relative, ad_cfg, ad_cfg_orig in loaded
+            if ad_cfg.replaced_ids
+        ]
+
     # ------------------------------------------------------------------
     # Login / auth flow — thin delegators to login_flow module
     # ------------------------------------------------------------------
@@ -629,7 +650,11 @@ class KleinanzeigenBot(WebScrapingMixin):  # noqa: PLR0904
     async def is_logged_in(self) -> bool:
         return await _login_flow.is_logged_in(self, username = self.config.login.username)
 
-    async def publish_ads(self, ad_cfgs:list[tuple[str, Ad, dict[str, Any]]]) -> None:
+    async def publish_ads(
+        self,
+        ad_cfgs:list[tuple[str, Ad, dict[str, Any]]],
+        replaced_ads:list[tuple[str, Ad, dict[str, Any]]] | None = None,
+    ) -> None:
         await _publishing_workflow.publish_ads(
             self, ad_cfgs,
             root_url = self.root_url,
@@ -637,6 +662,7 @@ class KleinanzeigenBot(WebScrapingMixin):  # noqa: PLR0904
             keep_old_ads = self.keep_old_ads,
             capture_diagnostics = self._capture_publish_error_diagnostics_if_enabled,
             config_file_path = self.config_file_path,
+            replaced_ads = replaced_ads,
         )
 
     async def publish_ad(

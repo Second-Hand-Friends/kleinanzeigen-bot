@@ -119,8 +119,10 @@ async def delete_old_ad_if_needed(  # noqa: SLF001 — accessed by bot seam via 
     root_url:str,
     known_published_ad_ids:Collection[int] | None = None,
     replacement_ad_id:int | None = None,
-) -> None:
+) -> bool:
     """Delete an old ad before or after (re-)publishing, depending on config.
+
+    Returns whether the old ad is gone, i.e. a delete request was answered.
 
     Skips deletion when *keep_old_ads* is True or when the configured
     ``delete_old_ads`` timing does not match *timing*.
@@ -133,15 +135,15 @@ async def delete_old_ad_if_needed(  # noqa: SLF001 — accessed by bot seam via 
     confirmed active in the seller inventory. Title-based deletion is disabled.
     """
     if keep_old_ads:
-        return
+        return False
     if config.publishing.delete_old_ads != timing:
-        return
+        return False
     if ad_cfg.id is not None and known_published_ad_ids is not None and ad_cfg.id not in known_published_ad_ids:
         LOG.warning(
             "Skipping deletion of old ad %s for '%s': it is not listed in this account's ads.",
             ad_cfg.id, ad_cfg.title,
         )
-        return
+        return False
     if (
         timing == "AFTER_PUBLISH"
         and ad_cfg.id is not None
@@ -151,17 +153,18 @@ async def delete_old_ad_if_needed(  # noqa: SLF001 — accessed by bot seam via 
             "Keeping old ad %s for '%s': replacement ad %s is not confirmed active.",
             ad_cfg.id, ad_cfg.title, replacement_ad_id,
         )
-        return
+        return False
     delete_old_ads_by_title = (
         config.publishing.delete_old_ads_by_title
         if timing == "BEFORE_PUBLISH" else False
     )
-    await delete_flow.delete_ad(
+    result = await delete_flow.delete_ad(
         web = web, root_url = root_url,
         ad_cfg = ad_cfg,
         published_ads_list = published_ads_list,
         delete_old_ads_by_title = delete_old_ads_by_title,
     )
+    return result.attempted
 
 
 async def _replacement_is_active(
@@ -198,7 +201,7 @@ async def publish_ad(
     config_file_path:str,
     known_published_ad_ids:frozenset[int] | None = None,
     allow_inventory_recovery:bool = True,
-) -> int:
+) -> tuple[int, str]:
     """Publish or update an ad on Kleinanzeigen.
 
     Args:
@@ -222,7 +225,7 @@ async def publish_ad(
             this submission. Disabling recovery does not weaken deletion guards.
 
     Returns:
-        The resolved ID of the published or updated ad.
+        The resolved ID of the published or updated ad, and the path of its file after renaming.
     """
     old_ad_id = ad_cfg.id
 
@@ -280,10 +283,19 @@ async def publish_ad(
         known_published_ad_ids = known_published_ad_ids if allow_inventory_recovery else None,
     )
 
+    # Remember the old ad before trying to delete it: if it has to stay online for now, a later run deletes it.
+    awaits_deletion = (
+        mode == AdUpdateStrategy.REPLACE
+        and config.publishing.delete_old_ads == "AFTER_PUBLISH"
+        and not keep_old_ads
+        and old_ad_id != ad_id
+        and (known_published_ad_ids is None or old_ad_id in known_published_ad_ids)
+    )
     try:
-        _publishing_persistence.persist_published_ad(
+        ad_file = _publishing_persistence.persist_published_ad(
             ad_file, ad_cfg, ad_cfg_orig, old_ad_id, ad_id, mode,
             config = config,
+            replaced_id = old_ad_id if awaits_deletion else None,
         )
     except Exception as ex:
         LOG.error(  # noqa: G201 — must use .error(exc_info=True) for translation lookup
@@ -293,7 +305,7 @@ async def publish_ad(
         )
         raise PostPublishPersistenceError(ad_id = ad_id, ad_title = ad_cfg.title, original = ex) from ex
 
-    return ad_id
+    return ad_id, ad_file
 
 
 async def save_ad_draft(web:WebScrapingMixin, ad_file:str, ad_cfg:Ad, *, root_url:str, config:Config) -> None:
@@ -442,6 +454,46 @@ def _report_required_action(ad_title:str, exc:AdFormValidationError | ManualPack
         LOG.error("Form rejected for '%s': %s. Correct the ad configuration before retrying.", ad_title, exc)
 
 
+async def _check_result_and_delete_old_ad(
+    web:WebScrapingMixin,
+    ad_file:str,
+    ad_cfg:Ad,
+    ad_cfg_orig:dict[str, Any],
+    published_ads_list:list[PublishedAd],
+    *,
+    keep_old_ads:bool,
+    config:Config,
+    root_url:str,
+    known_published_ad_ids:Collection[int] | None,
+    replacement_ad_id:int,
+) -> None:
+    """Wait for the publishing result, then delete the old ad if its replacement is already active."""
+    try:
+        publish_timeout = web.timeout("publishing_result")
+        await web.web_await(
+            lambda: check_publishing_result(web),
+            timeout = publish_timeout,
+        )
+    except TimeoutError:
+        LOG.warning(
+            " -> Could not confirm publishing for '%s', but ad may be online",
+            ad_cfg.title,
+        )
+
+    old_ad_id = ad_cfg.id  # cleared by the deletion
+    if await delete_old_ad_if_needed(
+        web, ad_cfg, published_ads_list,
+        timing = "AFTER_PUBLISH",
+        keep_old_ads = keep_old_ads,
+        config = config,
+        root_url = root_url,
+        known_published_ad_ids = known_published_ad_ids,
+        replacement_ad_id = replacement_ad_id,
+    ):
+        remaining_ids = [ad_id for ad_id in ad_cfg_orig.get("replaced_ids") or [] if ad_id != old_ad_id]
+        delete_flow.save_replaced_ids(ad_file, ad_cfg_orig, remaining_ids)
+
+
 async def publish_ads(
     web:WebScrapingMixin,
     ad_cfgs:list[tuple[str, Ad, dict[str, Any]]],
@@ -451,6 +503,7 @@ async def publish_ads(
     keep_old_ads:bool,
     capture_diagnostics:Callable[..., Awaitable[None]] | None = None,
     config_file_path:str,
+    replaced_ads:list[tuple[str, Ad, dict[str, Any]]] | None = None,
 ) -> None:
     """Publish multiple ads with retry and uncertainty handling.
 
@@ -465,6 +518,8 @@ async def publish_ads(
             ``(ad_cfg, ad_cfg_orig, ad_file, attempt, exc)``.
         config_file_path: Path to the config file (for relative path
             resolution).
+        replaced_ads: Local ads with ``replaced_ids``, i.e. with earlier versions
+            to delete first if possible. Independent of *ad_cfgs*.
     """
     count = failed_count = 0
     max_retries = SUBMISSION_MAX_RETRIES
@@ -481,6 +536,11 @@ async def publish_ads(
         else None
     )
     allow_inventory_recovery = True
+
+    if replaced_ads and strict_published_ads_list is not None:
+        await delete_flow.delete_replaced_ads(web, root_url, replaced_ads, strict_published_ads_list)
+    if not ad_cfgs:
+        return
 
     for idx, (ad_file, ad_cfg, ad_cfg_orig) in enumerate(ad_cfgs, start = 1):
         LOG.info("Processing %s/%s: '%s' from [%s]...", idx, len(ad_cfgs), ad_cfg.title, ad_file)
@@ -516,7 +576,7 @@ async def publish_ads(
                 # so retries remain idempotent for a single eligible reduction cycle.
                 ad_cfg.price = baseline_price
                 ad_cfg.price_reduction_count = baseline_price_reduction_count
-                resolved_ad_id = await publish_ad(
+                resolved_ad_id, ad_file = await publish_ad(  # noqa: PLW2901 — publishing may rename the file
                     web, ad_file, ad_cfg, ad_cfg_orig,
                     published_ads_for_matching, AdUpdateStrategy.REPLACE,
                     root_url = root_url, config = config,
@@ -602,21 +662,8 @@ async def publish_ads(
 
         # Check publishing result separately (no retry - ad is already submitted)
         if resolved_ad_id is not None:
-            try:
-                publish_timeout = web.timeout("publishing_result")
-                await web.web_await(
-                    lambda: check_publishing_result(web),
-                    timeout = publish_timeout,
-                )
-            except TimeoutError:
-                LOG.warning(
-                    " -> Could not confirm publishing for '%s', but ad may be online",
-                    ad_cfg.title,
-                )
-
-            await delete_old_ad_if_needed(
-                web, ad_cfg, published_ads_for_matching,
-                timing = "AFTER_PUBLISH",
+            await _check_result_and_delete_old_ad(
+                web, ad_file, ad_cfg, ad_cfg_orig, published_ads_for_matching,
                 keep_old_ads = keep_old_ads,
                 config = config,
                 root_url = root_url,

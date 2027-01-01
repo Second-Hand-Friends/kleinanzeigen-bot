@@ -3779,6 +3779,36 @@ class TestAdExtractorDownload:
         assert not any("Could not preserve" in message for message in caplog.messages)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("preserve_local_settings", [True, False])
+    @pytest.mark.parametrize(("existing_id", "expected"), [
+        (12345, [111]),
+        (999, None),  # the folder still has the old ID in its name, but the file belongs to another ad
+    ])
+    async def test_download_ad_keeps_replaced_ids_of_the_same_ad(
+        self, extractor:extract_module.AdExtractor, tmp_path:Path, preserve_local_settings:bool, existing_id:int, expected:list[int] | None,
+    ) -> None:
+        """Losing replaced_ids would orphan originals that still have to be deleted (#1472)."""
+        final_dir = tmp_path / "ad_12345"
+        staging_dir = tmp_path / ".tmp-ad_12345"
+        extractor.download_dir = tmp_path
+        final_dir.mkdir()
+        staging_dir.mkdir()
+        await asyncio.to_thread(
+            dicts.save_dict, str(final_dir / "ad_12345.yaml"), {"id": existing_id, "repost_count": 5, "replaced_ids": [111]},
+        )
+        extractor.config.download.preserve_local_settings = preserve_local_settings
+
+        with patch.object(
+            extractor, "_extract_ad_page_info_with_directory_handling", new_callable = AsyncMock,
+            return_value = (_create_test_ad_partial(), staging_dir, final_dir, "ad_12345"),
+        ):
+            await extractor.download_ad(12345)
+
+        saved_data = await asyncio.to_thread(dicts.load_dict, str(final_dir / "ad_12345.yaml"))
+        assert saved_data.get("replaced_ids") == expected
+        assert (saved_data.get("repost_count") == 5) is preserve_local_settings
+
+    @pytest.mark.asyncio
     async def test_download_ad_logs_warning_when_preservation_fails(
         self, extractor:extract_module.AdExtractor, tmp_path:Path, caplog:pytest.LogCaptureFixture
     ) -> None:

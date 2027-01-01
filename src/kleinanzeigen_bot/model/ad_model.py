@@ -215,6 +215,11 @@ class AdPartial(ContextualModel):
         default = None,
         description = "auto-managed: expiry date of the ad on kleinanzeigen.de as of the last sync-status run (e.g. 2024-12-25)",
     )
+    replaced_ids:list[int] | None = Field(
+        default = None,
+        description = "auto-managed: IDs of earlier versions of this ad that stay online until the republished ad is active; "
+                      "'publish' then deletes them, and 'download --ads=new' and '--ads=all' skip them",
+    )
 
     @field_validator("created_on", "updated_on", mode = "before")
     @classmethod
@@ -293,6 +298,7 @@ class AdPartial(ContextualModel):
                 "price_reduction_count",
                 "online_state",
                 "expires_on",
+                "replaced_ids",
             },
             exclude_none = True,
             exclude_unset = True,

@@ -70,11 +70,18 @@ def persist_published_ad(
     mode:AdUpdateStrategy,
     *,
     config:Config,
-) -> None:
+    replaced_id:int | None = None,
+) -> str:
     """Write the published ad ID, hashes, timestamps, and counters back to the
-    YAML file, then rename local paths to match the new ID."""
+    YAML file, then rename local paths to match the new ID.
+
+    *replaced_id* is the earlier version that is still online and has to be deleted
+    once the new ad is active. Returns the path of the ad file after renaming.
+    """
     is_first_publish = old_ad_id is None
     ad_cfg_orig["id"] = ad_id
+    if replaced_id is not None:
+        ad_cfg_orig["replaced_ids"] = [*(ad_cfg_orig.get("replaced_ids") or []), replaced_id]
     # Fingerprint the images that are now online before local renames move the
     # files. Only contents and order are hashed, so renames do not affect it.
     images_hash = _ad_loading.compute_images_hash(ad_cfg.images)
@@ -152,7 +159,5 @@ def persist_published_ad(
         yaml_old_id = old_ad_id,
     )
     _log_local_path_rename_result(rename_result, ad_id, local_path_renaming_mode = config.publishing.local_path_renaming.mode)
-    # NOTE: ad_file string may differ from rename_result.ad_file after the call above.
-    # ad_file is stale at this point (pointing to the pre-rename path), but
-    # no code in publish_ad() dereferences it after this line, so the drift
-    # has no runtime impact.
+    # ad_file may be stale here (pre-rename path), so callers must continue with the returned path.
+    return str(rename_result.ad_file)
