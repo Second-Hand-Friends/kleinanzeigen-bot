@@ -281,6 +281,7 @@ Options:
         * new: downloads ads from your profile that are not locally saved yet
         * drafts: saves online drafts (e.g. from the mobile app) as *.yaml.draft files below "drafts/" in the download directory
         * <id(s)>: provide one or several ads by ID to download, like e.g. "--ads=1,2,3"
+        * Note: all and new skip old ads that publish keeps online until their replacement is active.
   --ads=all|changed|<id(s)> (update) - specifies which ads to update (DEFAULT: changed)
         Possible values:
         * all: update all ads

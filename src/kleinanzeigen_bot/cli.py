@@ -192,6 +192,7 @@ def help_text(*, executable:str | None = None, language:str | None = None) -> st
                     * new: Lädt Anzeigen aus Ihrem Profil herunter, die lokal noch nicht gespeichert sind
                     * drafts: Speichert Online-Entwürfe (z. B. aus der App) als *.yaml.draft-Dateien unter "drafts/" im Download-Verzeichnis
                     * <id(s)>: Gibt eine oder mehrere Anzeigen-IDs zum Herunterladen an, z. B. "--ads=1,2,3"
+                    * Hinweis: all und new überspringen alte Anzeigen, die publish online lässt, bis ihr Ersatz aktiv ist.
               --ads=all|changed|<id(s)> (update) - Gibt an, welche Anzeigen aktualisiert werden sollen (STANDARD: changed)
                     Mögliche Werte:
                     * all: Aktualisiert alle Anzeigen
@@ -276,6 +277,7 @@ def help_text(*, executable:str | None = None, language:str | None = None) -> st
                 * new: downloads ads from your profile that are not locally saved yet
                 * drafts: saves online drafts (e.g. from the mobile app) as *.yaml.draft files below "drafts/" in the download directory
                 * <id(s)>: provide one or several ads by ID to download, like e.g. "--ads=1,2,3"
+                * Note: all and new skip old ads that publish keeps online until their replacement is active.
           --ads=all|changed|<id(s)> (update) - specifies which ads to update (DEFAULT: changed)
                 Possible values:
                 * all: update all ads
