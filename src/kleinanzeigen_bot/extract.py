@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Final, cast
 
 from nodriver.core.connection import ProtocolException
+from pydantic import TypeAdapter
 
 from kleinanzeigen_bot.model.ad_model import ContactPartial
 
@@ -399,6 +400,11 @@ class AdExtractor(WebScrapingMixin):
                     saved_data = await asyncio.to_thread(
                         dicts.load_dict, str(existing_yaml_path), content_label = f"existing ad {ad_id}"
                     )
+                    # Not a setting: without it, earlier versions that are still online would never be deleted.
+                    # Kept first, so that settings that no longer fit the online ad cannot discard it.
+                    if saved_data.get("replaced_ids") and saved_data.get("id") == ad_id:
+                        ad_cfg.replaced_ids = TypeAdapter(list[int]).validate_python(saved_data["replaced_ids"])
+
                     existing_data = saved_data if self.config.download.preserve_local_settings else {}
                     # Collect candidate local-only values without mutating ad_cfg yet
                     # to avoid saving partially corrupted state if validation fails.
@@ -425,9 +431,6 @@ class AdExtractor(WebScrapingMixin):
                     for key in ("online_state", "expires_on"):
                         if existing_data.get(key) is not None:
                             preserved[key] = existing_data[key]
-                    # Not a setting: without it, earlier versions that are still online would never be deleted.
-                    if saved_data.get("replaced_ids") and saved_data.get("id") == ad_id:
-                        preserved["replaced_ids"] = saved_data["replaced_ids"]
 
                     if preserved:
                         # Build a fully validated instance from merged data,
